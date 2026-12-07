@@ -35,6 +35,42 @@ AI tokens can dwarf hosting: 200 staff using an assistant 10 times a working day
 - [ ] Requests over the last 60 days shown at recertification, so idle apps are easy to spot.
 - [ ] One AI key per app on the approved endpoint (C14), behind a gateway with a monthly token limit per tier.
 
+## Metering and showback
+
+Showback works if every cost record carries the app's name. Azure resources already get the `app` tag from the manifest; AI calls need the same name on their key. A registry built nightly from every repo's `app.manifest.yaml` supplies the owner, cost centre, business unit and tier, so reports don't depend on tags staying correct.
+
+```mermaid
+flowchart LR
+  azure[Azure cost data<br/>hosting, logs, AI resources] --> data
+  gateway[AI gateway logs<br/>tokens by app and model] --> data
+  provider[AI provider reports<br/>usage by API key] --> data
+  tools[Coding tool telemetry<br/>Claude Code, Copilot by user] --> data
+  registry[App registry<br/>manifests: owner, cost centre] --> data
+  data[(Cost dataset<br/>FOCUS and token rows,<br/>joined on app name)] --> showback[Showback report]
+  data --> repo[App repo summary]
+  data --> alerts[Alerts: budgets,<br/>anomalies, token quota]
+  data --> recert[Recertification]
+```
+
+Keep two AI cost streams apart: **run time**, the app's own model calls, charged to the app's cost centre; and **build time**, the coding tools builders use (Claude Code, GitHub Copilot, Cursor), charged to the builder's team.
+
+| Need | Pilot | At scale |
+|---|---|---|
+| Hosting cost by app | A scheduled GitHub Action calls the Cost Management Query API, grouped by the `app` tag | Daily FOCUS exports to storage, loaded into Microsoft's FinOps hubs |
+| Token use by app | An API key (or AI resource) per app, read from the provider's usage reports by key and model | An AI gateway with a key per app that logs tokens by app and model: Azure API Management's `llm-emit-token-metric` policy, or the LiteLLM proxy |
+| Token limits | The provider's spend limits per key or workspace | Gateway quotas per app: `llm-token-limit` sets tokens per minute and a monthly quota, answering 429 or 403 when they are used up |
+| Coding tool costs | Seat licences paid by the CoE | Claude Code's OpenTelemetry metrics (`claude_code.cost.usage`, `claude_code.token.usage`) and GitHub's Copilot usage metrics, by builder |
+| Shared platform costs | Absorbed centrally and shown as one line | Cost allocation rules split shared resource groups by each app's share of cost (needs an EA or MCA) |
+| Showback | A monthly summary posted to each app repo; a Cost analysis view emailed to each business unit | A Power BI report by business unit, owner and app, built on the FinOps hub |
+| Alerts | Budgets filtered on the `app` tag; cost anomaly alerts | The same, plus a gateway alert when an app nears its token quota |
+| Unit economics | Not in the pilot | Cost per request and per active user, from Container Apps request metrics and gateway token metrics |
+
+Three design choices hold it together:
+
+- **The pipeline issues the AI key.** When the manifest declares `aiUse`, deploy creates the app's gateway key, named after the app, and stores it in Key Vault. No two apps share a key.
+- **Price daily, reconcile monthly.** Gateway logs price tokens at list price for daily views; the month closes on the invoice (FOCUS export or provider cost report), which reflects discounts and caching.
+- **Report against the manifest, not the tag.** When a resource's `costCentre` tag disagrees with the manifest, the report uses the manifest and flags the mismatch to the platform team.
+
 ## Allocation and chargeback
 
 Direct costs follow the tags. Shared costs (the Container Apps environment, Log Analytics workspace, container registry and the CoE's time) are absorbed centrally at first, with logs split by each app's volume once there is data. Start with central funding and monthly showback; decide on chargeback after 12 months, with a minimum below which costs aren't charged back.
@@ -50,3 +86,7 @@ CHP supports these FinOps Framework capabilities for its own apps: Allocation, D
 - [Azure Monitor Logs cost calculations](https://learn.microsoft.com/azure/azure-monitor/logs/cost-logs)
 - [Tag inheritance](https://learn.microsoft.com/azure/cost-management-billing/costs/enable-tag-inheritance) and [budgets](https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-acm-create-budgets) in Cost Management
 - [FinOps Framework](https://www.finops.org/framework/), [FinOps for AI](https://www.finops.org/wg/finops-for-ai-overview/) and [FOCUS](https://focus.finops.org/focus-specification/), FinOps Foundation
+- [AI gateway capabilities in API Management](https://learn.microsoft.com/azure/api-management/genai-gateway-capabilities), with the [llm-token-limit](https://learn.microsoft.com/azure/api-management/llm-token-limit-policy) and [llm-emit-token-metric](https://learn.microsoft.com/azure/api-management/llm-emit-token-metric-policy) policies
+- [LiteLLM spend tracking](https://docs.litellm.ai/docs/proxy/cost_tracking) and [budgets](https://docs.litellm.ai/docs/proxy/users)
+- [Cost allocation rules](https://learn.microsoft.com/azure/cost-management-billing/costs/allocate-costs) and [scheduled Cost analysis views](https://learn.microsoft.com/azure/cost-management-billing/costs/save-share-views) in Cost Management
+- [Claude Code monitoring](https://code.claude.com/docs/en/monitoring-usage) and the [Usage and Cost API](https://platform.claude.com/docs/en/api/usage-cost-api), Anthropic
