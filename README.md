@@ -4,6 +4,8 @@ Vibe coding lets staff build real web apps. This repo is what lets an organisati
 
 It works alongside [`chp-template-web-app`](../chp-template-web-app), the starter every app is created from.
 
+Why it exists, and how success is measured: [docs/problem.md](docs/problem.md). How it handles cost: [docs/finops.md](docs/finops.md).
+
 ## What's here
 
 | Path | What it is |
@@ -17,6 +19,7 @@ It works alongside [`chp-template-web-app`](../chp-template-web-app), the starte
 | `bin/chp-mcp.js` | The `chp` MCP server: the same functions as tools for any coding agent. |
 | `agent-pack/skills/` | Skills copied into every app for Claude Code (`.claude/skills`) and Copilot (`.github/skills`). |
 | `.github/workflows/app-pipeline.yml` | The shared pipeline every app calls: gates on pull requests, build and deploy on merge. |
+| `docs/` | The problem CHP solves (`problem.md`) and how it handles cost (`finops.md`). |
 
 The CLI, the MCP server and the pipeline all run the same code against the same standards, so a pass on a laptop means a pass in CI.
 
@@ -81,7 +84,7 @@ New apps run the server with `npx -p github:<platformRepo> chp-mcp`, using `plat
 | `records` | C17 | no retention class from T2 |
 | `dependencies` | C10 | no lockfile; warns on unpinned versions or no Dependabot |
 | `pipeline` | C09 | the app doesn't call the shared pipeline |
-| `cost` | C18 | (always passes once the manifest is valid; reports tags and budget) |
+| `cost` | C18 | (always passes once the manifest is valid; reports tags and budget; see [docs/finops.md](docs/finops.md)) |
 
 Checks only run when their control applies at the app's tier. Stages: `local` is lenient on approvals still in progress; `pr` and `deploy` are strict.
 
@@ -101,4 +104,4 @@ In an organisation these are organisation-level variables and secrets, set once.
 
 ## Demo shortcuts
 
-These stand in for real integrations: connectors return mock data, access requests go to `.state/access-requests.jsonl` rather than a service desk, owners aren't checked against HR, and apps use external ingress behind Entra sign-in rather than a private network. The deploy job hasn't run against Azure yet.
+These stand in for real integrations: connectors return mock data, access requests go to `.state/access-requests.jsonl` rather than a service desk, owners aren't checked against HR, and apps use external ingress behind Entra sign-in rather than a private network. The `cost` check reports each tier's budget, but the deploy job doesn't create Azure budgets yet ([docs/finops.md](docs/finops.md) lists the planned cost features). The deploy job hasn't run against Azure yet.
