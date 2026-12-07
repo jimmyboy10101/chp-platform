@@ -15,6 +15,13 @@ hosting:
   service: Azure Container Apps
   containerAppsEnvironment: cae-chp
   registry: ghcr.io
+  # Replica size the deploy job gives every app (keep app-pipeline.yml in step;
+  # a test checks it). Zero minimum replicas: an unused app costs nothing.
+  replica:
+    cpu: 0.25
+    memoryGi: 0.5
+    minReplicas: 0
+    maxReplicas: 2
 
 # C06: where data may be stored and processed.
 allowedRegions: [australiaeast, australiasoutheast]

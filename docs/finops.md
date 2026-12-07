@@ -6,9 +6,24 @@ Every CHP app should know its cost from day one: the manifest names the cost cen
 
 - `costCentre`, `owner`, `backupOwner` and `businessUnit` are required in `app.manifest.yaml`.
 - `chp tags` turns the manifest into resource tags (`app`, `owner`, `backupOwner`, `costCentre`, `businessUnit`, `tier`, `dataClassification`, `managedBy`), and the deploy job applies them to the container app.
-- The `cost` check (control C18) reports the cost centre, the tags and the tier's budget.
 - `standards/tiers.yaml` sets a monthly budget per tier: A$10 (T0), A$20 (T1), A$50 (T2), A$150 (T3).
-- The deploy job creates apps with zero minimum replicas, 0.25 vCPU and 0.5 GiB, so an unused app costs nothing.
+- The deploy job creates apps with zero minimum replicas, 0.25 vCPU and 0.5 GiB (`hosting.replica` in `standards/platform.yaml`, kept in step with the pipeline by a test), so an unused app costs nothing.
+- `chp cost` estimates the monthly bill: hosting, requests, logs and AI, priced from the dated rates in `standards/prices.yaml`, against the tier's budget. Agents get the same estimate from the `estimate_cost` MCP tool at intake.
+- An optional `cost` block in the manifest sets expected use (users, requests per user a working day, busy hours a working day, AI requests and tokens) and an agreed budget with its approval reference. Without it, the platform defaults apply.
+- The `cost` check (control C18) reports the cost centre, the tags and the estimate against the budget, which shows in the pull request summary. It warns, without blocking, when the estimate is over budget.
+
+```text
+$ chp cost
+✔ starter-web-app: estimated A$2.86 a month, within the T1 Team budget of A$20
+
+  Hosting   A$2.51   0.25 vCPU, 0.5 GiB for 2 busy hours a working day; scales to zero otherwise
+  Requests  A$0.01   8,800 requests a month
+  Logs      A$0.34   0.07 GB a month into Log Analytics
+  AI        A$0.00   No AI declared
+  Total     A$2.86
+```
+
+The AI rate in `standards/prices.yaml` is a placeholder (US$1 per million tokens) until the approved endpoint's price is set; estimates say so.
 
 ## What an app costs
 
@@ -27,8 +42,8 @@ AI tokens can dwarf hosting: 200 staff using an assistant 10 times a working day
 
 ## Planned changes
 
-- [ ] An optional `cost` block in the manifest: expected users, requests a day, AI tokens a request, and a budget override with its approval reference.
-- [ ] `chp cost`: estimate the monthly bill from the manifest, the template's sizes and a dated price file in `standards/`; show it in the pull request summary beside the tier budget and warn when it is over.
+- [x] An optional `cost` block in the manifest: expected users, requests a day, AI tokens a request, and a budget override with its approval reference.
+- [x] `chp cost`: estimate the monthly bill from the manifest, the template's sizes and a dated price file in `standards/`; show it in the pull request summary beside the tier budget and warn when it is over.
 - [ ] The deploy job creates a monthly Azure budget filtered on the app's tag, alerting the owner and backup owner at 80% of actual and 100% of forecast spend. Azure budgets alert only; they don't stop spending.
 - [ ] A `chp-cost-aware` skill so the agent explains likely costs and keeps cheap defaults: scale to zero, small replicas, modest logging, the smallest AI model that does the job.
 - [ ] A scheduled workflow that reads a FOCUS cost export and posts last month's cost against budget to each app repo.

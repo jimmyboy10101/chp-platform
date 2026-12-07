@@ -25,6 +25,8 @@ The agent calls `get_intake_questions` and `list_connectors`, asks about audienc
 
 **Point to make:** it calls `derive_tier` and explains **T2**: the staff directory holds personal information, so a privacy threshold assessment is needed before merge. The person didn't need to know any of that.
 
+Then it calls `estimate_cost`: about A$2.86 a month against the T2 budget of A$50, because the app scales to zero when nobody is using it. Ask "what if 400 staff use it all day, with an AI summary?" to see the estimate go over budget and the agent explain the options.
+
 ## 2. Scaffold (1 min)
 
 Agree, and the agent calls `scaffold_app`. Open `staff-finder/` and show `app.manifest.yaml`, the generated `AGENTS.md` (the T2 rules, in plain words) and the empty `src/` built on the template.

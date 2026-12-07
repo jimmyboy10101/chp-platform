@@ -133,6 +133,36 @@
         "humanReview": { "type": "boolean", "description": "A person reviews AI output before it affects anyone." },
         "disclosedToUsers": { "type": "boolean", "description": "The UI tells users when AI is used." }
       }
+    },
+    "cost": {
+      "type": "object",
+      "description": "Expected use, for the cost estimate (chp cost). Leave it out to use the platform's defaults.",
+      "additionalProperties": false,
+      "properties": {
+        "users": { "type": "integer", "minimum": 1, "description": "People who use the app in a typical month." },
+        "requestsPerUserPerDay": { "type": "number", "minimum": 0, "description": "Page loads and API calls per person on a working day." },
+        "busyHoursPerDay": { "type": "number", "minimum": 0, "maximum": 24, "description": "Hours each working day the app is in use. It scales to zero the rest of the time." },
+        "ai": {
+          "type": "object",
+          "description": "Expected AI use, if aiUse is enabled.",
+          "additionalProperties": false,
+          "required": ["requestsPerDay", "tokensPerRequest"],
+          "properties": {
+            "requestsPerDay": { "type": "number", "minimum": 0, "description": "AI requests on a working day, across all users." },
+            "tokensPerRequest": { "type": "number", "minimum": 0, "description": "Input and output tokens per AI request." }
+          }
+        },
+        "budget": {
+          "type": "object",
+          "description": "A monthly budget agreed with the business unit, instead of the tier's.",
+          "additionalProperties": false,
+          "required": ["monthlyAud", "approvalRef"],
+          "properties": {
+            "monthlyAud": { "type": "number", "exclusiveMinimum": 0 },
+            "approvalRef": { "type": "string", "minLength": 2, "description": "Reference for the business unit's approval of this budget." }
+          }
+        }
+      }
     }
   }
 }

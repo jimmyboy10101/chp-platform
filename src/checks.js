@@ -7,6 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { budgetWords, costSummary, estimateCost } from './cost.js';
 import { loadManifest, MANIFEST_FILE, tierSummary } from './manifest.js';
 import { controlsForTier, getConnector, hostMatches, loadStandards, tierRank } from './standards.js';
 
@@ -832,9 +833,22 @@ export const CHECKS = [
     title: 'Cost and tags',
     controls: ['C18'],
     needsManifest: true,
-    run({ m, standards, effective }) {
-      const budget = standards.tiers[effective]?.monthlyBudgetAud;
-      return { summary: `Cost centre ${m.costCentre}; deploy tags ${standards.platform.requiredTags.join(', ')}; budget alert A$${budget}/month` };
+    run({ m, standards, effective, repo }) {
+      const estimate = estimateCost(m, { tier: effective });
+      const summary = `Cost centre ${m.costCentre}; deploy tags ${standards.platform.requiredTags.join(', ')}; ${costSummary(estimate)}`;
+      if (estimate.withinBudget) return { summary };
+      return {
+        summary,
+        findings: [
+          {
+            file: MANIFEST_FILE,
+            line: manifestLine(repo, 'cost') ?? manifestLine(repo, 'costCentre'),
+            message: `Estimated A$${estimate.totalAud.toFixed(2)} a month is over ${budgetWords(estimate)}. Run chp cost to see what drives it.`,
+            level: 'warn',
+          },
+        ],
+        fix: 'Lower the expected use under cost: in app.manifest.yaml, or cut always-on replicas, logging or AI calls. If the cost is right, agree a higher budget with the business unit and record it as cost.budget with its approval reference.',
+      };
     },
   },
 ];

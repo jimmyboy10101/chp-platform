@@ -10,7 +10,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { writeAgentPack } from './agentpack.js';
 import { runChecks } from './checks.js';
-import { deriveTier, loadManifest } from './manifest.js';
+import { estimateCost, formatCost } from './cost.js';
+import { deriveTier, loadManifest, tierSummary } from './manifest.js';
 import { formatText } from './report.js';
 import { scaffoldApp } from './scaffold.js';
 import { controlsForTier, getConnector, getControl, loadStandards, PLATFORM_ROOT, TIERS } from './standards.js';
@@ -18,7 +19,7 @@ import { controlsForTier, getConnector, getControl, loadStandards, PLATFORM_ROOT
 const VERSION = '0.1.0';
 
 const INSTRUCTIONS = `Citizen Hosting Pipeline (CHP) platform tools. They keep apps built by staff inside the organisation's hosting standards.
-- New app: ask the person the intake questions (get_intake_questions), call derive_tier with their answers, explain the tier and what it means, then call scaffold_app once they agree.
+- New app: ask the person the intake questions (get_intake_questions), call derive_tier with their answers, then estimate_cost with the tier and expected use. Explain the tier, what it means and the monthly cost, then call scaffold_app once they agree.
 - Before touching organisational data: call list_connectors and use only approved connectors. Raise access that isn't pre-approved with request_connector_access.
 - When a rule is unclear: call explain_control.
 - Before finishing any change: call check_repo and fix every failing check. Never report work as done while a check fails.`;
@@ -38,6 +39,20 @@ const aiUse = z.object({
   purpose: z.string().optional(),
   humanReview: z.boolean().optional(),
   disclosedToUsers: z.boolean().optional(),
+});
+
+const cost = z.object({
+  users: z.number().int().min(1).optional().describe('People who use the app in a typical month'),
+  requestsPerUserPerDay: z.number().min(0).optional().describe('Page loads and API calls per person on a working day'),
+  busyHoursPerDay: z.number().min(0).max(24).optional().describe('Hours each working day the app is in use'),
+  ai: z
+    .object({ requestsPerDay: z.number().min(0), tokensPerRequest: z.number().min(0) })
+    .optional()
+    .describe('Expected AI use, if the app calls a model: requests a working day across all users, tokens per request'),
+  budget: z
+    .object({ monthlyAud: z.number().positive(), approvalRef: z.string() })
+    .optional()
+    .describe('Only if the business unit agreed a budget other than the tier\'s, with its approval reference'),
 });
 
 const manifestShape = {
@@ -63,6 +78,7 @@ const manifestShape = {
     .optional()
     .describe('Privacy threshold assessment, if one already exists'),
   approvalRef: z.string().optional().describe('Approval reference, for T3 apps and external audiences'),
+  cost: cost.optional().describe('Expected use for the cost estimate; leave out to use the platform defaults'),
 };
 
 /** @param {unknown} value */
@@ -97,9 +113,10 @@ export function createServer() {
           { field: 'retention', ask: 'Only if the tier comes out T2 or higher: what does the app keep, and for how long? Suggest they confirm the retention class with the records team.' },
           { field: 'owner / backupOwner', ask: 'Who owns the app, and who covers when they are away? (Two different staff emails.)' },
           { field: 'businessUnit / costCentre', ask: 'Which business unit and cost centre pay for hosting?' },
+          { field: 'cost', ask: 'Roughly how many people will use it, how often, and for how many hours a working day? If it uses AI, about how many AI requests a day? (For the cost estimate; skip to use the defaults.)' },
           { field: 'app', ask: 'What short name should it have? (lowercase, hyphens, e.g. staff-finder)' },
         ],
-        then: 'Call derive_tier with the answers, explain the tier and its approvals in plain words, and call scaffold_app once the person agrees.',
+        then: 'Call derive_tier with the answers, then estimate_cost with the tier and expected use. Explain the tier, its approvals and the monthly cost in plain words, and call scaffold_app once the person agrees.',
         staffEmailDomain: standards.platform.staffEmailDomain,
       }),
   );
@@ -140,6 +157,34 @@ export function createServer() {
         controls: controlsForTier(tier, { aiUse: Boolean(input.aiUse?.enabled) }).map((c) => `${c.id} ${c.title}`),
         ...(unknown.length ? { warning: `Not in the connector register: ${unknown.join(', ')}` } : {}),
       });
+    },
+  );
+
+  server.registerTool(
+    'estimate_cost',
+    {
+      title: 'Estimate the monthly cost',
+      description: "Estimate an app's monthly cost (hosting, requests, logs and AI) against its tier's budget. At intake, pass the tier from derive_tier with the expected use; for an existing app, pass dir. Tell the person the total and what drives it, in plain words.",
+      inputSchema: {
+        dir: z.string().optional().describe('Folder containing app.manifest.yaml (instead of tier and answers)'),
+        tier: z.enum(TIERS).optional().describe('Tier from derive_tier; sets the default budget'),
+        aiUse: aiUse.optional(),
+        cost: cost.optional(),
+      },
+    },
+    async (args) => {
+      /** @type {import('./cost.js').EstimateInput} */
+      let input = args;
+      let tier = args.tier;
+      if (args.dir) {
+        const loaded = loadManifest(resolveDir(args.dir));
+        if (!loaded.found || loaded.errors.length) return error(loaded.errors.join('\n'));
+        input = loaded.manifest;
+        tier = tierSummary(loaded.manifest).effective;
+      }
+      if (!tier) return error('Pass dir for an existing app, or the tier from derive_tier.');
+      const estimate = estimateCost(input, { tier });
+      return text({ ...estimate, report: formatCost(estimate) });
     },
   );
 

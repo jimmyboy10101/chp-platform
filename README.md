@@ -15,7 +15,8 @@ Why it exists, and how success is measured: [docs/problem.md](docs/problem.md). 
 | `standards/connectors.yaml` | The approved data connections, with what's pre-approved. |
 | `standards/platform.yaml` | The organisation profile: email domain, regions, approved endpoints. Edit this first when adopting. |
 | `standards/tiers.yaml` | What T0 Sandbox to T3 Enterprise mean for hosting, budget and approvals. |
-| `bin/chp.js` | The `chp` CLI: `check`, `tier`, `controls`, `explain`, `connectors`, `new`, `agent-pack`, `tags`. |
+| `standards/prices.yaml` | Dated hosting, log and AI prices and the assumptions behind the cost estimate. |
+| `bin/chp.js` | The `chp` CLI: `check`, `tier`, `cost`, `controls`, `explain`, `connectors`, `new`, `agent-pack`, `tags`. |
 | `bin/chp-mcp.js` | The `chp` MCP server: the same functions as tools for any coding agent. |
 | `agent-pack/skills/` | Skills copied into every app for Claude Code (`.claude/skills`) and Copilot (`.github/skills`). |
 | `.github/workflows/app-pipeline.yml` | The shared pipeline every app calls: gates on pull requests, build and deploy on merge. |
@@ -29,10 +30,11 @@ Needs Node.js 24 or later.
 
 ```sh
 npm install
-npm test                              # 49 tests
+npm test                              # 59 tests
 npm link                              # puts chp and chp-mcp on your PATH
 chp check ../chp-template-web-app     # the template passes every check
 chp tier ../chp-template-web-app
+chp cost ../chp-template-web-app     # monthly estimate against the tier's budget
 chp explain C07
 ```
 
@@ -60,7 +62,7 @@ For VS Code, run **MCP: Open User Configuration** and add:
 { "servers": { "chp": { "type": "stdio", "command": "node", "args": ["/path/to/chp-platform/bin/chp-mcp.js"] } } }
 ```
 
-Tools: `get_intake_questions`, `derive_tier`, `get_applicable_controls`, `explain_control`, `list_connectors`, `request_connector_access`, `scaffold_app`, `check_repo`, `refresh_agent_pack`.
+Tools: `get_intake_questions`, `derive_tier`, `estimate_cost`, `get_applicable_controls`, `explain_control`, `list_connectors`, `request_connector_access`, `scaffold_app`, `check_repo`, `refresh_agent_pack`.
 
 New apps run the server with `npx -p github:<platformRepo> chp-mcp`, using `platformRepo` from `standards/platform.yaml`. To point them at this checkout on disk instead (offline, or while changing the platform), set `CHP_LAUNCH_MODE=local` or pass `--mcp local` to `chp new`.
 
@@ -84,7 +86,7 @@ New apps run the server with `npx -p github:<platformRepo> chp-mcp`, using `plat
 | `records` | C17 | no retention class from T2 |
 | `dependencies` | C10 | no lockfile; warns on unpinned versions or no Dependabot |
 | `pipeline` | C09 | the app doesn't call the shared pipeline |
-| `cost` | C18 | (always passes once the manifest is valid; reports tags and budget; see [docs/finops.md](docs/finops.md)) |
+| `cost` | C18 | (warning) the cost estimate is over the tier's budget, or the agreed `cost.budget`; see [docs/finops.md](docs/finops.md) |
 
 Checks only run when their control applies at the app's tier. Stages: `local` is lenient on approvals still in progress; `pr` and `deploy` are strict.
 
@@ -104,4 +106,4 @@ In an organisation these are organisation-level variables and secrets, set once.
 
 ## Demo shortcuts
 
-These stand in for real integrations: connectors return mock data, access requests go to `.state/access-requests.jsonl` rather than a service desk, owners aren't checked against HR, and apps use external ingress behind Entra sign-in rather than a private network. The `cost` check reports each tier's budget, but the deploy job doesn't create Azure budgets yet ([docs/finops.md](docs/finops.md) lists the planned cost features). The deploy job hasn't run against Azure yet.
+These stand in for real integrations: connectors return mock data, access requests go to `.state/access-requests.jsonl` rather than a service desk, owners aren't checked against HR, and apps use external ingress behind Entra sign-in rather than a private network. The `cost` check estimates each app's monthly cost against its budget, but the deploy job doesn't create Azure budgets yet ([docs/finops.md](docs/finops.md) lists the planned cost features). The deploy job hasn't run against Azure yet.

@@ -52,7 +52,7 @@ describe('chp MCP server', () => {
   it('lists the platform tools and gives agents instructions', async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
-      'check_repo', 'derive_tier', 'explain_control', 'get_applicable_controls', 'get_intake_questions',
+      'check_repo', 'derive_tier', 'estimate_cost', 'explain_control', 'get_applicable_controls', 'get_intake_questions',
       'list_connectors', 'refresh_agent_pack', 'request_connector_access', 'scaffold_app',
     ]);
     assert.match(client.getInstructions() ?? '', /check_repo/);
@@ -63,6 +63,16 @@ describe('chp MCP server', () => {
     assert.equal(json.tier, 'T2');
     assert.ok(json.controls.some((/** @type {string} */ c) => c.startsWith('C07')));
     assert.ok(json.approvals.length > 0);
+  });
+
+  it('estimates cost at intake and for an existing app', async () => {
+    const intake = await call('estimate_cost', { tier: 'T2', cost: { users: 300, requestsPerUserPerDay: 10, busyHoursPerDay: 8 } });
+    assert.equal(intake.isError, false, intake.text);
+    assert.deepEqual(intake.json.budget, { aud: 50, source: 'tier' });
+    assert.match(intake.json.report, /within the T2 Department budget of A\$50/);
+    const existing = await call('estimate_cost', { dir: makeApp() });
+    assert.equal(existing.json.totalAud, 2.86);
+    assert.equal((await call('estimate_cost', {})).isError, true);
   });
 
   it('explains controls and rejects unknown ones', async () => {

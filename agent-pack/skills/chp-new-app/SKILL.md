@@ -11,9 +11,10 @@ The goal: a person describes what they want, you turn it into an `app.manifest.y
 
 1. **Ask the intake questions.** Call the `get_intake_questions` tool and ask them in plain words, two or three at a time. Offer sensible defaults. Before asking about data, call `list_connectors` and offer the connectors that match what they described.
 2. **Work out the tier.** Call `derive_tier` with the answers. Tell the person the tier, the reasons and what it means for them (approvals, how deploys work) in two or three sentences. If the tier surprises them, say which answer drives it. Don't talk them into a lower tier.
-3. **Confirm, then create.** Once they agree, call `scaffold_app` with every manifest field. It copies the template, writes the manifest with the derived tier and adds this agent pack. Tell them where the app is and how to run it (`npm run dev`).
-4. **Raise access requests now.** If a connector's access isn't pre-approved, call `request_connector_access` straight away and put the reference in `approvalRef`. Approvals take time; start them early.
-5. **Run the checks.** Call `check_repo` on the new folder. A fresh app should pass, with warnings only for approvals still in progress.
+3. **Estimate the cost.** Call `estimate_cost` with the tier and what they told you about expected use (`cost`: users, requests per user a working day, busy hours, AI requests and tokens). Give them the monthly total and the biggest line in a sentence. If it's over the tier's budget, say what would bring it down, or that the business unit can agree a higher budget.
+4. **Confirm, then create.** Once they agree, call `scaffold_app` with every manifest field, including `cost` if they gave expected use. It copies the template, writes the manifest with the derived tier and adds this agent pack. Tell them where the app is and how to run it (`npm run dev`).
+5. **Raise access requests now.** If a connector's access isn't pre-approved, call `request_connector_access` straight away and put the reference in `approvalRef`. Approvals take time; start them early.
+6. **Run the checks.** Call `check_repo` on the new folder. A fresh app should pass, with warnings only for approvals still in progress.
 
 ## When an existing app changes
 
@@ -21,7 +22,8 @@ If a change adds a connector, personal information, a wider audience or AI:
 
 1. Update `app.manifest.yaml` in the same change.
 2. Call `derive_tier` with `dir`. If the tier goes up, set the new `tier`, tell the person what it adds, and call `refresh_agent_pack` so the rules in `AGENTS.md` match.
-3. Run `check_repo`.
+3. If expected use or AI changes, update `cost` in the manifest and call `estimate_cost` with `dir`. Tell the person if the estimate moves past the budget.
+4. Run `check_repo`.
 
 ## Good to know
 

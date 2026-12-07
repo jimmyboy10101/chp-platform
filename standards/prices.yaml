@@ -1,0 +1,49 @@
+# Prices and assumptions behind the cost estimate (chp cost, the cost check and
+# the estimate_cost MCP tool). C18.
+#
+# Azure retail prices for the Container Apps consumption plan and Log Analytics
+# in australiaeast, from the Azure Retail Prices API
+# (https://prices.azure.com/api/retail/prices). The AUD price list rounds
+# per-second rates to four decimal places, so they are converted from the USD
+# rates at the price list's own rate (A$0.6027 / US$0.40 for requests).
+# Update the rates and asOf together; every estimate shows the date.
+
+asOf: 2026-12-07
+currency: AUD
+region: australiaeast
+source: Azure Retail Prices API
+usdToAud: 1.507
+
+containerApps:
+  # Charged per second while a replica runs. A replica scaled to zero costs nothing.
+  vcpuSecondActive: 0.00005124   # US$0.000034
+  vcpuSecondIdle: 0.000006028    # US$0.000004, only when minimum replicas is above zero
+  gibSecond: 0.000006028         # US$0.000004, active and idle
+  perMillionRequests: 0.6027     # US$0.40
+  # Free each calendar month per subscription, shared by every app in it,
+  # so estimates are shown before it.
+  freeGrant:
+    vcpuSeconds: 180000
+    gibSeconds: 360000
+    requests: 2000000
+
+logAnalytics:
+  perGbIngested: 5.0328          # Analytics Logs
+  retentionDaysIncluded: 31
+
+ai:
+  # PLACEHOLDER: a planning rate, not a quote. Replace it with the approved AI
+  # endpoint's blended price for input and output tokens, then set placeholder: false.
+  usdPerMillionTokens: 1.00
+  placeholder: true
+
+assumptions:
+  daysPerMonth: 30
+  workingDaysPerMonth: 22
+  logKbPerRequest: 2             # structured log lines an app writes per request
+  baselineLogGbPerMonth: 0.05    # start-up, health and platform logs per app
+  # Used when app.manifest.yaml has no cost block.
+  defaults:
+    users: 20
+    requestsPerUserPerDay: 20
+    busyHoursPerDay: 2

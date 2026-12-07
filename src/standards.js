@@ -22,12 +22,23 @@ export const TIERS = /** @type {const} */ (['T0', 'T1', 'T2', 'T3']);
  *   personalInfo: boolean, classification: string, steward: string, envVar: string }} Connector
  * @typedef {{ name: string, summary: string, landingZone: string, environment: string,
  *   monthlyBudgetAud: number, approvals: string[], deploy: string, expiresAfterDays?: number }} Tier
+ * @typedef {{ cpu: number, memoryGi: number, minReplicas: number, maxReplicas: number }} Replica
+ * @typedef {{ provider: string, service: string, containerAppsEnvironment: string, registry: string,
+ *   replica: Replica }} Hosting
  * @typedef {{ organisation: string, staffEmailDomain: string, identityProvider: string, platformRepo: string,
- *   hosting: Record<string, string>, allowedRegions: string[], requiredTags: string[],
+ *   hosting: Hosting, allowedRegions: string[], requiredTags: string[],
  *   approvedAiEndpoints: string[], allowedOutboundHosts: string[], nonNetworkHosts: string[],
  *   unapprovedAiHosts: string[], aiPackages: string[] }} Platform
+ * @typedef {{ asOf: string, currency: string, region: string, source: string, usdToAud: number,
+ *   containerApps: { vcpuSecondActive: number, vcpuSecondIdle: number, gibSecond: number, perMillionRequests: number,
+ *     freeGrant: { vcpuSeconds: number, gibSeconds: number, requests: number } },
+ *   logAnalytics: { perGbIngested: number, retentionDaysIncluded: number },
+ *   ai: { usdPerMillionTokens: number, placeholder: boolean },
+ *   assumptions: { daysPerMonth: number, workingDaysPerMonth: number, logKbPerRequest: number,
+ *     baselineLogGbPerMonth: number,
+ *     defaults: { users: number, requestsPerUserPerDay: number, busyHoursPerDay: number } } }} Prices
  * @typedef {{ version: string, controls: Control[], connectors: Connector[], platform: Platform,
- *   tiers: Record<string, Tier>, manifestSchema: object }} Standards
+ *   tiers: Record<string, Tier>, prices: Prices, manifestSchema: object }} Standards
  */
 
 /** @type {Standards | undefined} */
@@ -45,6 +56,7 @@ export function loadStandards() {
     connectors: yaml('connectors.yaml').connectors,
     platform: yaml('platform.yaml'),
     tiers: yaml('tiers.yaml').tiers,
+    prices: yaml('prices.yaml'),
     manifestSchema: JSON.parse(readFileSync(path.join(STANDARDS_DIR, 'manifest.schema.json'), 'utf8')),
   };
   return cache;

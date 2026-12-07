@@ -7,6 +7,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { writeAgentPack } from '../src/agentpack.js';
 import { runChecks } from '../src/checks.js';
+import { estimateCost, formatCost } from '../src/cost.js';
 import { loadManifest, resourceTags, tierSummary } from '../src/manifest.js';
 import { formatGithub, formatText, useColour } from '../src/report.js';
 import { scaffoldApp } from '../src/scaffold.js';
@@ -19,6 +20,8 @@ Usage
       Run every check that applies to the app's tier. Exit code 1 if any fail.
   chp tier [dir] [--format text|json|value]
       Show the declared and derived tier and why.
+  chp cost [dir] [--format text|json]
+      Estimate the app's monthly cost (hosting, requests, logs, AI) against its budget.
   chp controls [--tier T0..T3] [--ai] [--format text|json]
       List the controls that apply at a tier.
   chp explain <control-id>
@@ -124,6 +127,19 @@ switch (command) {
       print(`  landing zone ${tier.landingZone}, budget A$${tier.monthlyBudgetAud}/month`);
       if (tier.approvals.length) print(`  approvals: ${tier.approvals.join('; ')}`);
     }
+    break;
+  }
+
+  case 'cost': {
+    const format = oneOf(v.format, ['text', 'json'], 'format') ?? 'text';
+    const loaded = loadManifest(path.resolve(arg ?? '.'));
+    if (!loaded.found || loaded.errors.length) {
+      process.stderr.write(`chp: ${loaded.errors.join('\n')}\n`);
+      process.exit(1);
+    }
+    const estimate = estimateCost(loaded.manifest, { tier: tierSummary(loaded.manifest).effective });
+    if (format === 'json') json(estimate);
+    else print(formatCost(estimate, { colour: useColour() }));
     break;
   }
 

@@ -442,12 +442,12 @@ controls:
     checks:
       advise:
         skill: chp-new-app
-        guidance: Record the cost centre in the manifest; the pipeline turns it into resource tags.
+        guidance: Record the cost centre in the manifest; the pipeline turns it into resource tags. Run chp cost (or the estimate_cost tool) and keep the estimate within the tier's budget; record expected use under cost.
       gate:
         chpCheck: cost
         tool: chp check
         blocking: true
-        rule: Manifest has a cost centre; deploy sets the required tags.
+        rule: Manifest has a cost centre; deploy sets the required tags; warns when the cost estimate is over budget.
       enforce:
         azure: Policy denies untagged resources; budget alerts go to the owner.
     evidence:
