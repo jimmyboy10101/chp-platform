@@ -216,8 +216,11 @@ Use the \`chp\` MCP tools (\`.cursor/mcp.json\`) and finish every change with \`
   }
 
   const server = { command: launch.command, args: launch.args };
+  // Claude Code on native Windows needs npx wrapped in cmd /c.
+  const claudeServer =
+    process.platform === 'win32' && launch.command === 'npx' ? { command: 'cmd', args: ['/c', 'npx', ...launch.args] } : server;
   put('.mcp.json', mergeJson(path.join(dir, '.mcp.json'), (j) => {
-    j.mcpServers = { ...j.mcpServers, chp: { type: 'stdio', ...server } };
+    j.mcpServers = { ...j.mcpServers, chp: { type: 'stdio', ...claudeServer } };
   }));
   put('.cursor/mcp.json', mergeJson(path.join(dir, '.cursor/mcp.json'), (j) => {
     j.mcpServers = { ...j.mcpServers, chp: server };

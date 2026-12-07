@@ -236,7 +236,7 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
 
   deploy:
-    name: Deploy (${{ needs.standards.outputs.tier }})
+    name: Deploy to Azure
     needs: [standards, build]
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest

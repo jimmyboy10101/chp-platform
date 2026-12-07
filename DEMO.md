@@ -5,9 +5,13 @@ About 20 minutes. Parts 1-4 run on a laptop today; parts 5-6 need the GitHub and
 ## Before you start
 
 ```sh
-cd chp-platform && npm install && npm link
-claude mcp add --scope user chp -- node "<full path>/chp-platform/bin/chp-mcp.js"
+git clone https://github.com/jimmyboy10101/chp-platform && cd chp-platform && npm install && npm link
+claude mcp add --scope user -e CHP_LAUNCH_MODE=local chp -- node "<full path>/chp-platform/bin/chp-mcp.js"
 ```
+
+`CHP_LAUNCH_MODE=local` makes apps created during the demo point at this local copy, so `npm run check` answers instantly. Without it, apps run the platform from GitHub with `npx`, which is what a real rollout would do but takes about 10 seconds per check.
+
+Keep a clone of the private template next to the platform (`git clone https://github.com/jimmyboy10101/chp-template-web-app`) so `scaffold_app` can find it, or set `CHP_TEMPLATE_DIR`.
 
 Make an empty folder (for example `C:\demo`) and open it in VS Code. Have the concept paper and the journey animation ready for the opening.
 
