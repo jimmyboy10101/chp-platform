@@ -1,0 +1,454 @@
+# Citizen Hosting Pipeline: controls catalogue (Phase 0 draft)
+#
+# One file that the chp CLI, the chp MCP server, the agent pack and the shared
+# pipeline all read. Change a control here and every app picks it up on its
+# next check.
+#
+# Each control is advised (the agent helps you comply), gated (the pipeline
+# blocks a change that breaks it) and enforced (the platform makes it true
+# whatever the code does). Names under `enforce` are examples for each
+# hosting adapter; only `azure` is wired up in this demo.
+#
+# Owners and policy names are proposals; swap in the organisation's own at review.
+
+version: 0.1.0
+
+controls:
+  - id: C01
+    title: SSO and MFA, no stored passwords
+    statement: Users sign in through the enterprise identity provider with MFA; apps never store passwords.
+    appliesTo:
+      tiers: [T0, T1, T2, T3]
+    sources: [Essential Eight (MFA), ISM]
+    owner: cyber-security
+    status: proposed
+    checks:
+      advise:
+        skill: chp-new-app
+        guidance: >-
+          Use the template's src/auth.js. Read the signed-in user with requirePrincipal(req, res);
+          never build a login form, a users table or a password field.
+      gate:
+        chpCheck: sign-in
+        tool: chp check
+        blocking: true
+        rule: Auth middleware present; no password fields or local user tables.
+      enforce:
+        azure: Container Apps built-in authentication (Easy Auth) with Entra ID; Conditional Access requires MFA.
+        aws: ALB authentication with the enterprise OIDC provider.
+        cloudflare: Cloudflare Access in front of the Worker.
+    evidence:
+      - chp check result for every build
+      - authentication setting on every deployed app
+
+  - id: C02
+    title: Groups-based access, separate admin role
+    statement: Access is granted through identity-provider groups; admin functions need a separate role.
+    appliesTo:
+      tiers: [T1, T2, T3]
+    sources: [Essential Eight (restrict admin privileges), ISM]
+    owner: cyber-security
+    status: proposed
+    checks:
+      advise:
+        skill: chp-new-app
+        guidance: >-
+          Map app roles to Entra groups and check them with hasRole(user, 'Admin').
+          Never hard-code lists of email addresses or user names to decide who gets in.
+      gate:
+        chpCheck: sign-in
+        tool: chp check
+        blocking: true
+        rule: No hard-coded user lists; admin routes need a role check.
+      enforce:
+        azure: App registration requires group assignment.
+    evidence:
+      - group assignment on the app registration
+
+  - id: C03
+    title: No secrets in code
+    statement: Credentials come from a managed vault or managed identity; repositories never hold them.
+    appliesTo:
+      tiers: [T0, T1, T2, T3]
+    sources: [ISM]
+    owner: cyber-security
+    status: proposed
+    checks:
+      advise:
+        skill: chp-handling-secrets
+        guidance: >-
+          Use managed identity first, then Key Vault references read from process.env at run time.
+          Never paste a key, password, token or connection string into code, config or a .env file
+          that is committed.
+      gate:
+        chpCheck: secrets
+        tool: chp check + gitleaks
+        blocking: true
+        rule: Secret scanning blocks the merge.
+      enforce:
+        azure: Secrets only from Key Vault; key-based access disabled where managed identity exists.
+        aws: SCP denying long-lived access keys.
+        cloudflare: Secrets bound to Workers only.
+    evidence:
+      - secret scan result for every build
+      - policy compliance report per landing zone
+
+  - id: C04
+    title: Approved data connections only
+    statement: Apps reach enterprise data only through connections in the approved register, scoped to read or write.
+    appliesTo:
+      tiers: [T1, T2, T3]
+    sources: [Data governance policy]
+    owner: data-governance
+    status: proposed
+    checks:
+      advise:
+        skill: chp-personal-information
+        guidance: >-
+          Use list_connectors to find the approved connection, declare it under dataSources in
+          app.manifest.yaml and call it through src/connectors.js. If the access isn't pre-approved,
+          raise it with request_connector_access. Don't copy data into the repo or call other hosts.
+      gate:
+        chpCheck: data-access
+        tool: chp check
+        blocking: true
+        rule: Manifest data sources checked against the register; unknown hosts in code flagged.
+      enforce:
+        azure: Outbound traffic allowed only to approved endpoints (NAT gateway + firewall rules per landing zone).
+    evidence:
+      - connector access approvals in the register
+
+  - id: C05
+    title: Classification declared, tier follows
+    statement: The manifest declares data classification and personal information, and the tier follows from it.
+    appliesTo:
+      tiers: [T0, T1, T2, T3]
+    sources: [Information classification policy]
+    owner: coe
+    status: proposed
+    checks:
+      advise:
+        skill: chp-new-app
+        guidance: >-
+          Keep app.manifest.yaml true. When the app starts using new data, a new audience or AI,
+          update the manifest in the same change and run derive_tier.
+      gate:
+        chpCheck: [manifest, tier]
+        tool: chp check
+        blocking: true
+        rule: Manifest schema validated and tier recalculated.
+      enforce:
+        azure: Landing zone (resource group and policies) chosen by tier.
+    evidence:
+      - manifest and derived tier for every build
+
+  - id: C06
+    title: Australian residency
+    statement: Data is stored and processed in Australian regions unless an exception is approved.
+    appliesTo:
+      tiers: [T1, T2, T3]
+    sources: [Privacy Act 1988 (APP 8), Data sovereignty policy]
+    owner: architecture
+    status: proposed
+    checks:
+      advise:
+        skill: chp-personal-information
+        guidance: >-
+          Use only Australia East or Australia Southeast. Flag any SaaS, API or SDK that stores or
+          processes data offshore before you use it.
+      gate:
+        chpCheck: residency
+        tool: chp check
+        blocking: true
+        rule: Infrastructure scan checks regions.
+      enforce:
+        azure: Allowed-locations policy on every landing zone (australiaeast, australiasoutheast).
+    evidence:
+      - allowed-locations policy compliance
+
+  - id: C07
+    title: Privacy threshold assessment / PIA
+    statement: Apps that handle personal information complete a privacy threshold assessment, and a full PIA where it calls for one.
+    appliesTo:
+      tiers: [T2, T3]
+    sources: [Privacy Act 1988, WA PRIS Act 2024 (applicability to confirm)]
+    owner: privacy-office
+    status: proposed
+    checks:
+      advise:
+        skill: chp-personal-information
+        guidance: >-
+          Draft the privacy threshold assessment from the manifest and the code (what personal
+          information, why, who sees it, how long it's kept) and send it to the privacy office.
+          Record the reference and status under privacyAssessment in the manifest.
+      gate:
+        chpCheck: privacy
+        tool: chp check
+        blocking: true
+        rule: T2 merge needs an approved assessment linked in the manifest.
+      enforce:
+        azure: Privacy sign-off recorded in the catalogue before first deploy.
+    evidence:
+      - privacy assessment reference and approval
+
+  - id: C08
+    title: Encryption, TLS 1.2+
+    statement: Data is encrypted in transit (TLS 1.2 or later) and at rest.
+    appliesTo:
+      tiers: [T1, T2, T3]
+    sources: [ISM (cryptography)]
+    owner: cyber-security
+    status: proposed
+    checks:
+      advise:
+        skill: chp-new-app
+        guidance: >-
+          Call other services over https only and use managed databases. Never turn off certificate
+          checks (rejectUnauthorized: false, NODE_TLS_REJECT_UNAUTHORIZED=0).
+      gate:
+        chpCheck: encryption
+        tool: chp check
+        blocking: true
+        rule: No plain-http calls or disabled certificate checks; infrastructure scan checks TLS settings.
+      enforce:
+        azure: Policy requires HTTPS only and TLS 1.2 or later; platform ingress terminates TLS.
+    evidence:
+      - HTTPS-only and minimum TLS policy compliance
+
+  - id: C09
+    title: Static analysis and secret scanning
+    statement: Static analysis and secret scanning run on every change, with no critical findings at merge.
+    appliesTo:
+      tiers: [T1, T2, T3]
+    sources: [ISM (software development)]
+    owner: cyber-security
+    status: proposed
+    checks:
+      advise:
+        skill: chp-go-live
+        guidance: >-
+          Run npm run check (or the check_repo tool) before every commit and fix what it reports.
+          Keep .github/workflows/pipeline.yml calling the shared workflow.
+      gate:
+        chpCheck: pipeline
+        tool: CodeQL + gitleaks + chp check
+        blocking: true
+        rule: CodeQL plus secret scanning; no critical findings.
+      enforce:
+        azure: Branch rulesets require the shared workflow before merge.
+    evidence:
+      - workflow run for every merged change
+
+  - id: C10
+    title: Dependency patching
+    statement: Vulnerable dependencies are fixed within Essential Eight patching timeframes.
+    appliesTo:
+      tiers: [T1, T2, T3]
+    sources: [Essential Eight (patch applications)]
+    owner: app-owner
+    status: proposed
+    checks:
+      advise:
+        skill: chp-go-live
+        guidance: >-
+          Prefer the standard library. Add a dependency only when it earns its place, pin the exact
+          version and commit the lockfile. Dependabot raises updates; merge them promptly.
+      gate:
+        chpCheck: dependencies
+        tool: dependency-review + chp check
+        blocking: true
+        rule: Dependency scan fails on high or critical vulnerabilities.
+      enforce:
+        azure: Maintenance agent opens fixes; apps past the window are flagged, then stopped.
+    evidence:
+      - open Dependabot alerts by age
+
+  - id: C11
+    title: Central logging
+    statement: Sign-ins, admin actions and errors are logged centrally and kept per the retention policy.
+    appliesTo:
+      tiers: [T1, T2, T3]
+    sources: [ISM (event logging)]
+    owner: cyber-security
+    status: proposed
+    checks:
+      advise:
+        skill: chp-new-app
+        guidance: >-
+          Log with log() from src/logging.js (structured JSON to stdout). Log admin actions and
+          errors with the user's id. Never log passwords, tokens or personal information.
+      gate:
+        chpCheck: logging
+        tool: chp check
+        blocking: false
+        rule: Logging configuration present.
+      enforce:
+        azure: Container Apps environment sends logs to the central Log Analytics workspace (Sentinel).
+    evidence:
+      - diagnostic settings on every environment
+
+  - id: C12
+    title: Internal by default
+    statement: Apps are internal by default; public exposure needs T3 approval and a web application firewall.
+    appliesTo:
+      tiers: [T0, T1, T2, T3]
+    sources: [ISM (gateways)]
+    owner: architecture
+    status: proposed
+    checks:
+      advise:
+        skill: chp-new-app
+        guidance: >-
+          Keep the app behind sign-in. Only /health is open. Don't add anonymous routes or turn on
+          the developer sign-in shortcut outside your own machine.
+      gate:
+        chpCheck: exposure
+        tool: chp check
+        blocking: true
+        rule: External audience needs a T3 approval reference.
+      enforce:
+        azure: Policy denies public ingress outside the T3 zone; Front Door + WAF for approved external apps.
+    evidence:
+      - ingress and authentication settings per app
+
+  - id: C13
+    title: WCAG 2.2 AA
+    statement: User interfaces meet WCAG 2.2 AA.
+    appliesTo:
+      tiers: [T1, T2, T3]
+    sources: [Disability Discrimination Act 1992, WCAG 2.2]
+    owner: digital-accessibility
+    status: proposed
+    checks:
+      advise:
+        skill: chp-accessibility
+        guidance: >-
+          Use semantic HTML: real buttons and links, a label for every input, alt text on every
+          image, a lang attribute and visible focus. Check it works with the keyboard alone.
+      gate:
+        chpCheck: accessibility
+        tool: chp check (+ axe in a later phase)
+        blocking: true
+        rule: Accessibility scan fails on serious issues.
+      enforce:
+        azure: Scheduled scan of the live site; manual check from T2.
+    evidence:
+      - accessibility scan per build; manual review record from T2
+
+  - id: C14
+    title: Responsible AI use
+    statement: Apps that call AI models use approved models and endpoints, send no data above the allowed classification, and tell users when AI is used.
+    appliesTo:
+      tiers: [T1, T2, T3]
+      when: aiUse
+    sources: [The organisation's AI principles]
+    owner: ai-governance
+    status: proposed
+    checks:
+      advise:
+        skill: chp-new-app
+        guidance: >-
+          Use only the approved Azure OpenAI / AI Foundry endpoints, through managed identity.
+          Declare aiUse in the manifest, show users when an answer comes from AI, and keep a person
+          in the loop for decisions about people.
+      gate:
+        chpCheck: ai-use
+        tool: chp check
+        blocking: true
+        rule: Scan flags calls to unapproved AI services and embedded AI keys.
+      enforce:
+        azure: Outbound traffic only to approved AI endpoints.
+    evidence:
+      - aiUse declaration and endpoint per app
+
+  - id: C15
+    title: Owner and backup owner, yearly recertify
+    statement: Every app has an owner and a backup owner who are current staff, and owners recertify the app each year.
+    appliesTo:
+      tiers: [T0, T1, T2, T3]
+    sources: [Citizen development policy]
+    owner: coe
+    status: proposed
+    checks:
+      advise:
+        skill: chp-new-app
+        guidance: Record an owner and a different backup owner, both current staff, in the manifest.
+      gate:
+        chpCheck: ownership
+        tool: chp check
+        blocking: true
+        rule: Manifest must name two current staff.
+      enforce:
+        azure: HR feed flags leavers; yearly recertification or archive.
+    evidence:
+      - recertification date per app
+
+  - id: C16
+    title: Health check, runbook, backups
+    statement: Apps have a health check and a runbook; backups match the tier, with tested restores from T2.
+    appliesTo:
+      tiers: [T1, T2, T3]
+    sources: [Business continuity policy]
+    owner: app-owner
+    status: proposed
+    checks:
+      advise:
+        skill: chp-go-live
+        guidance: >-
+          Keep the template's /health route working and keep RUNBOOK.md current: what the app does,
+          who to call, how to tell it's broken and how to restore it.
+      gate:
+        chpCheck: operability
+        tool: chp check
+        blocking: true
+        rule: Runbook and health endpoint present.
+      enforce:
+        azure: Platform health probes and alerts; backup policy set by tier.
+    evidence:
+      - health probe status; restore test record from T2
+
+  - id: C17
+    title: Records retention
+    statement: Data is kept and disposed of under the records disposal authority.
+    appliesTo:
+      tiers: [T1, T2, T3]
+    sources: [State Records Act 2000 (WA)]
+    owner: records-management
+    status: proposed
+    checks:
+      advise:
+        skill: chp-personal-information
+        guidance: >-
+          Ask how long the app's records must be kept, record the retention class in the manifest
+          and add a disposal job for anything the app stores.
+      gate:
+        chpCheck: records
+        tool: chp check
+        blocking: true
+        rule: Manifest declares a retention class from T2.
+      enforce:
+        azure: Disposal recorded in the catalogue at decommission.
+    evidence:
+      - retention class per app; disposal record at decommission
+
+  - id: C18
+    title: Cost tags, budget alert
+    statement: Resources carry owner, app and cost-centre tags, and a budget alert goes to the owner.
+    appliesTo:
+      tiers: [T0, T1, T2, T3]
+    sources: [Financial management policy]
+    owner: finance
+    status: proposed
+    checks:
+      advise:
+        skill: chp-new-app
+        guidance: Record the cost centre in the manifest; the pipeline turns it into resource tags.
+      gate:
+        chpCheck: cost
+        tool: chp check
+        blocking: true
+        rule: Manifest has a cost centre; deploy sets the required tags.
+      enforce:
+        azure: Policy denies untagged resources; budget alerts go to the owner.
+    evidence:
+      - tag compliance per landing zone; budget per app

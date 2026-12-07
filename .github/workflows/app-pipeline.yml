@@ -1,0 +1,333 @@
+# The shared app pipeline. Every app's .github/workflows/pipeline.yml calls
+# this workflow, so every app gets the same gates, and the platform team
+# changes them in one place.
+#
+#   pull request  → standards (chp check), secret scan, CodeQL, dependency review, tests, optional AI review
+#   push to main  → the same gates, then build the image and deploy it to the tier's landing zone
+#
+# Branch rulesets make these jobs required before merge (control C09).
+name: CHP app pipeline
+
+on:
+  workflow_call:
+    inputs:
+      deploy:
+        description: Build and deploy to Azure on pushes to the default branch
+        type: boolean
+        default: false
+      ai-review:
+        description: Ask Claude to review pull requests against AGENTS.md and the manifest
+        type: boolean
+        default: false
+      codeql:
+        description: >-
+          Run CodeQL and dependency review. Free on public repos; on private repos they also need
+          GitHub Code Security, signalled by the CHP_CODE_SECURITY variable set to 'true'.
+        type: boolean
+        default: true
+      platform-repo:
+        description: owner/name of the platform repo (default <owner>/chp-platform)
+        type: string
+        default: ''
+      platform-ref:
+        description: Branch or tag of the platform repo to use
+        type: string
+        default: main
+      node-version:
+        type: string
+        default: '24'
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: false
+      CHP_ENTRA_CLIENT_SECRET:
+        required: false
+      CHP_REGISTRY_PASSWORD:
+        required: false
+
+permissions: {}
+
+env:
+  PLATFORM_REPO: ${{ inputs.platform-repo || format('{0}/chp-platform', github.repository_owner) }}
+  # pull requests and plain pushes are checked at 'pr'; a push that deploys is checked at 'deploy'
+  CHP_STAGE: ${{ github.event_name == 'push' && inputs.deploy && 'deploy' || 'pr' }}
+jobs:
+  standards:
+    name: Standards (chp check)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      app: ${{ steps.tier.outputs.app }}
+      tier: ${{ steps.tier.outputs.tier }}
+      environment: ${{ steps.tier.outputs.environment }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Get the platform
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.PLATFORM_REPO }}
+          ref: ${{ inputs.platform-ref }}
+          path: .chp-platform
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Install chp
+        run: npm ci --omit=dev --no-audit --no-fund --prefix .chp-platform
+      - name: chp check (${{ env.CHP_STAGE }})
+        run: node .chp-platform/bin/chp.js check . --stage "$CHP_STAGE" --format github
+      - name: Tier
+        id: tier
+        run: |
+          node .chp-platform/bin/chp.js tier . --format json > "$RUNNER_TEMP/tier.json"
+          {
+            echo "app=$(jq -r .app "$RUNNER_TEMP/tier.json")"
+            echo "tier=$(jq -r .effective "$RUNNER_TEMP/tier.json")"
+            echo "environment=$(jq -r .environment "$RUNNER_TEMP/tier.json")"
+          } >> "$GITHUB_OUTPUT"
+
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Get the platform's gitleaks rules
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.PLATFORM_REPO }}
+          ref: ${{ inputs.platform-ref }}
+          path: .chp-platform
+          sparse-checkout: standards
+          persist-credentials: false
+      - name: gitleaks (whole history)
+        run: |
+          cp .chp-platform/standards/gitleaks.toml "$RUNNER_TEMP/gitleaks.toml"
+          rm -rf .chp-platform
+          docker run --rm -v "$PWD:/repo" -v "$RUNNER_TEMP:/cfg:ro" zricethezav/gitleaks:v8.18.4 \
+            detect --source /repo --config /cfg/gitleaks.toml --redact --verbose --exit-code 1
+
+  codeql:
+    name: Static analysis (CodeQL)
+    if: inputs.codeql && (!github.event.repository.private || vars.CHP_CODE_SECURITY == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v4
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request' && inputs.codeql && (!github.event.repository.private || vars.CHP_CODE_SECURITY == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Install
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+      - name: Test
+        run: npm test --if-present
+
+  ai-review:
+    name: AI review (Claude)
+    if: inputs.ai-review && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            You are reviewing a pull request for an app on the Citizen Hosting Pipeline. The author is
+            probably a staff member, not a professional developer.
+
+            Read AGENTS.md (the rules for this app's tier) and app.manifest.yaml first, then the diff.
+            The pipeline already runs the standards checks, secret scanning, CodeQL and dependency review,
+            so focus on what they can't see:
+            - Does app.manifest.yaml still tell the truth about the data, audience and AI use after this change?
+            - Can every new route only be used by the right people (requirePrincipal, hasRole for admin)?
+            - Is personal information shown to people who shouldn't see it, or kept longer than needed?
+            - Is new UI usable with a keyboard and a screen reader?
+
+            Keep it short and in plain language. Post one summary with `gh pr comment`, and inline
+            comments only for specific lines. If everything looks fine, say so in one sentence.
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+
+  build:
+    name: Build image
+    needs: [standards, secret-scan, codeql, test]
+    if: >-
+      !cancelled() && !failure() && inputs.deploy && github.event_name == 'push' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      needs.standards.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Image name
+        id: image
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.image.outputs.image }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+  deploy:
+    name: Deploy (${{ needs.standards.outputs.tier }})
+    needs: [standards, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    # T2 and T3 environments carry required reviewers, so those deploys wait for approval.
+    environment:
+      name: ${{ needs.standards.outputs.environment }}
+      url: ${{ steps.deploy.outputs.url }}
+    concurrency:
+      group: deploy-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Get the platform
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.PLATFORM_REPO }}
+          ref: ${{ inputs.platform-ref }}
+          path: .chp-platform
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Install chp
+        run: npm ci --omit=dev --no-audit --no-fund --prefix .chp-platform
+      - name: Sign in to Azure (OIDC, no stored credentials)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.CHP_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.CHP_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.CHP_AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy to Container Apps
+        id: deploy
+        env:
+          APP: ${{ needs.standards.outputs.app }}
+          TIER: ${{ needs.standards.outputs.tier }}
+          IMAGE: ${{ needs.build.outputs.image }}
+          CAE_ID: ${{ vars.CHP_CONTAINERAPPS_ENVIRONMENT_ID }}
+          ENTRA_CLIENT_ID: ${{ vars.CHP_ENTRA_CLIENT_ID }}
+          ENTRA_CLIENT_SECRET: ${{ secrets.CHP_ENTRA_CLIENT_SECRET }}
+          TENANT_ID: ${{ vars.CHP_AZURE_TENANT_ID }}
+          REGISTRY_USERNAME: ${{ vars.CHP_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.CHP_REGISTRY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          RG="rg-chp-${TIER,,}"
+          mapfile -t TAGS < <(node .chp-platform/bin/chp.js tags . | jq -r 'to_entries[] | "\(.key)=\(.value)"')
+          ENV_VARS=(NODE_ENV=production "CHP_APP_NAME=$APP")
+
+          if az containerapp show -n "$APP" -g "$RG" --only-show-errors >/dev/null 2>&1; then
+            az containerapp update -n "$APP" -g "$RG" --image "$IMAGE" --set-env-vars "${ENV_VARS[@]}" --tags "${TAGS[@]}" --only-show-errors >/dev/null
+          else
+            REGISTRY=()
+            if [ -n "$REGISTRY_PASSWORD" ]; then
+              REGISTRY=(--registry-server ghcr.io --registry-username "$REGISTRY_USERNAME" --registry-password "$REGISTRY_PASSWORD")
+            fi
+            az containerapp create -n "$APP" -g "$RG" --environment "$CAE_ID" --image "$IMAGE" \
+              --target-port 8080 --ingress external --min-replicas 0 --max-replicas 2 --cpu 0.25 --memory 0.5Gi \
+              --env-vars "${ENV_VARS[@]}" --tags "${TAGS[@]}" "${REGISTRY[@]}" --only-show-errors >/dev/null
+          fi
+
+          FQDN=$(az containerapp show -n "$APP" -g "$RG" --query properties.configuration.ingress.fqdn -o tsv)
+
+          # Sign-in (C01, C12): Entra ID in front of every request; the app only sees signed-in users.
+          CALLBACK="https://$FQDN/.auth/login/aad/callback"
+          if ! az ad app show --id "$ENTRA_CLIENT_ID" --query "web.redirectUris" -o tsv | grep -qx "$CALLBACK"; then
+            mapfile -t URIS < <(az ad app show --id "$ENTRA_CLIENT_ID" --query "web.redirectUris[]" -o tsv)
+            az ad app update --id "$ENTRA_CLIENT_ID" --web-redirect-uris "${URIS[@]}" "$CALLBACK"
+          fi
+          az containerapp auth microsoft update -n "$APP" -g "$RG" \
+            --client-id "$ENTRA_CLIENT_ID" --client-secret "$ENTRA_CLIENT_SECRET" \
+            --issuer "https://login.microsoftonline.com/$TENANT_ID/v2.0" --yes --only-show-errors >/dev/null
+          az containerapp auth update -n "$APP" -g "$RG" --enabled true \
+            --action RedirectToLoginPage --redirect-provider azureactivedirectory \
+            --require-https true --only-show-errors >/dev/null
+
+          echo "url=https://$FQDN" >> "$GITHUB_OUTPUT"
+          echo "### Deployed ${APP} (${TIER}) to https://${FQDN}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Smoke test
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          # Signed-out requests must be sent to sign-in, never served.
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/" || true)
+            if [ "$code" = "302" ] || [ "$code" = "401" ]; then echo "Sign-in enforced ($code)"; exit 0; fi
+            sleep 10
+          done
+          echo "::error title=C12 Exposure::$URL/ answered $code to a signed-out request; expected a redirect to sign-in"
+          exit 1

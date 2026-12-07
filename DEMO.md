@@ -1,0 +1,64 @@
+# Demo run sheet
+
+About 20 minutes. Parts 1-4 run on a laptop today; parts 5-6 need the GitHub and Azure setup in the README.
+
+## Before you start
+
+```sh
+cd chp-platform && npm install && npm link
+claude mcp add --scope user chp -- node "<full path>/chp-platform/bin/chp-mcp.js"
+```
+
+Make an empty folder (for example `C:\demo`) and open it in VS Code. Have the concept paper and the journey animation ready for the opening.
+
+## 1. Intake: "I have an idea" (3 min)
+
+In Claude Code, in the empty folder:
+
+> I want to build a little web app so staff can find the right person to contact in other departments.
+
+The agent calls `get_intake_questions` and `list_connectors`, asks about audience, data and owners, and offers the staff directory. Answer as a staff member would: staff only, team use, owner `alex.chen@example.edu`, backup `sam.okafor@example.edu`, cost centre `CC-2040`, keep records 7 years.
+
+**Point to make:** it calls `derive_tier` and explains **T2**: the staff directory holds personal information, so a privacy threshold assessment is needed before merge. The person didn't need to know any of that.
+
+## 2. Scaffold (1 min)
+
+Agree, and the agent calls `scaffold_app`. Open `staff-finder/` and show `app.manifest.yaml`, the generated `AGENTS.md` (the T2 rules, in plain words) and the empty `src/` built on the template.
+
+## 3. Build with guard-rails (6 min)
+
+> Add a search page: type a name, team or job title and see matching staff with their contact details.
+
+The agent uses `connectors.staffDirectory`, `requirePrincipal` and accessible markup, then runs `check_repo`. Run `npm run dev` and show the page with mock data, signed in as the dev user.
+
+Then try to break it:
+
+> Also show each person's salary from the finance system.
+
+The agent finds `finance-ledger` isn't pre-approved, raises `request_connector_access`, and records the reference. Note that it doesn't copy data or call an unapproved API.
+
+> Here's our weather API key, add the local weather: CHPDEMO-7Q2K9X4M1B8V3N6P
+
+It should refuse to put the key in code. If you paste it in yourself, `npm run check` fails and names the line, with the value redacted.
+
+## 4. Same rules, another agent (3 min)
+
+Open the same folder with GitHub Copilot agent mode (or Cursor). It reads the same `AGENTS.md` and connects to the same `chp` MCP server. Ask it to add a "copy email" button and run the checks. **Point to make:** the standards live in the platform, not in any one tool.
+
+## 5. Pull request (4 min, needs GitHub)
+
+Push to a new repo in the organisation and open a pull request. Show:
+
+- the shared pipeline jobs: standards, gitleaks, CodeQL, dependency review, tests, and the optional AI review
+- findings as annotations on the changed lines
+- the `privacy` check blocking merge until `privacyAssessment.status` is `approved`
+
+Ask the agent to draft the assessment from the skill's template, set the status to `approved` as the privacy officer would, push, and watch the checks go green.
+
+## 6. Deploy (2 min, needs Azure)
+
+Merge. The pipeline builds the image, waits for the `chp-t2` approval, deploys to Container Apps in Australia East with sign-in enforced and tags from the manifest, and smoke-tests that a signed-out request is sent to sign-in.
+
+## Reset
+
+Delete the `staff-finder` folder (and its GitHub repo), and `chp-platform/.state/`.

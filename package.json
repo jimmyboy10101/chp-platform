@@ -1,0 +1,30 @@
+{
+  "name": "chp-platform",
+  "version": "0.1.0",
+  "description": "Citizen Hosting Pipeline: the standards, the chp CLI, the chp MCP server, the agent pack and the shared pipeline.",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "chp": "bin/chp.js",
+    "chp-mcp": "bin/chp-mcp.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "standards",
+    "agent-pack"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check:template": "node bin/chp.js check ../chp-template-web-app"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ajv": "8.20.0",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  }
+}

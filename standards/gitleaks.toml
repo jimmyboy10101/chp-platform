@@ -1,0 +1,20 @@
+# gitleaks configuration used by the shared pipeline (C03, C09).
+# Extends the built-in rules with organisation-specific patterns.
+
+title = "Citizen Hosting Pipeline"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "chp-demo-key"
+description = "Citizen Hosting Pipeline demo API key"
+regex = '''CHPDEMO-[A-Z0-9]{16}'''
+keywords = ["chpdemo"]
+
+[allowlist]
+description = "Template placeholders and example files"
+paths = [
+  '''(^|/)package-lock\.json$''',
+  '''\.example$''',
+]

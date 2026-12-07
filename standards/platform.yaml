@@ -1,0 +1,67 @@
+# Organisation profile. This is the file an adopting organisation edits first:
+# its domain, identity provider, regions and approved endpoints.
+
+organisation: Example University
+staffEmailDomain: example.edu
+identityProvider: Microsoft Entra ID
+
+# GitHub repo (owner/name) that new apps' MCP config and pipeline point at.
+# Set it to the __CHP_ORG__/chp-platform placeholder, or set CHP_LAUNCH_MODE=local,
+# to point new apps at this checkout on disk instead.
+platformRepo: jimmyboy10101/chp-platform
+
+hosting:
+  provider: azure
+  service: Azure Container Apps
+  containerAppsEnvironment: cae-chp
+  registry: ghcr.io
+
+# C06: where data may be stored and processed.
+allowedRegions: [australiaeast, australiasoutheast]
+
+# C18: tags every resource must carry. The pipeline fills them from the manifest.
+requiredTags: [app, owner, costCentre, tier, dataClassification]
+
+# C14: hosts of approved AI endpoints (wildcards match one or more labels).
+approvedAiEndpoints:
+  - '*.openai.azure.com'
+  - '*.services.ai.azure.com'
+
+# C04: hosts apps may call directly, besides connectors and AI endpoints.
+allowedOutboundHosts:
+  - login.microsoftonline.com
+  - graph.microsoft.com
+  - '*.example.edu'
+
+# Hosts that show up in code as identifiers or namespaces, not network calls.
+nonNetworkHosts:
+  - localhost
+  - 127.0.0.1
+  - www.w3.org
+  - schemas.microsoft.com
+  - schemas.xmlsoap.org
+  - json-schema.org
+  - example.com
+  - example.org
+
+# AI services the ai-use check treats as unapproved if called directly.
+unapprovedAiHosts:
+  - api.openai.com
+  - api.anthropic.com
+  - generativelanguage.googleapis.com
+  - api.mistral.ai
+  - api.cohere.ai
+  - api.groq.com
+
+# Package names that mean the app calls an AI model.
+aiPackages:
+  - openai
+  - '@azure/openai'
+  - '@anthropic-ai/sdk'
+  - '@google/generative-ai'
+  - '@google/genai'
+  - '@mistralai/mistralai'
+  - cohere-ai
+  - langchain
+  - '@langchain/core'
+  - ai

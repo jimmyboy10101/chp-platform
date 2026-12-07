@@ -1,0 +1,138 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://chp.example.edu/schemas/app.manifest.schema.json",
+  "title": "Citizen Hosting Pipeline app manifest",
+  "description": "What an app is, who owns it and what data it touches. The pipeline derives the tier and the controls that apply from this file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "app",
+    "description",
+    "owner",
+    "backupOwner",
+    "businessUnit",
+    "costCentre",
+    "audience",
+    "dataClassification",
+    "personalInfo",
+    "dataSources",
+    "archetype",
+    "criticality",
+    "tier"
+  ],
+  "properties": {
+    "app": {
+      "type": "string",
+      "description": "Short name, used for the repo, the container app and resource tags. Lowercase letters, numbers and hyphens, 3-32 characters.",
+      "pattern": "^[a-z][a-z0-9-]{1,30}[a-z0-9]$"
+    },
+    "description": {
+      "type": "string",
+      "description": "One or two sentences on what the app does and for whom.",
+      "minLength": 10,
+      "maxLength": 300
+    },
+    "owner": {
+      "type": "string",
+      "description": "Email of the staff member accountable for the app.",
+      "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    },
+    "backupOwner": {
+      "type": "string",
+      "description": "Email of a second staff member who can act when the owner is away. Must differ from owner.",
+      "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    },
+    "businessUnit": {
+      "type": "string",
+      "minLength": 2
+    },
+    "costCentre": {
+      "type": "string",
+      "description": "Cost centre that pays for hosting. Becomes the costCentre resource tag.",
+      "pattern": "^[A-Z]{2,4}-?[0-9]{3,8}$"
+    },
+    "audience": {
+      "type": "string",
+      "description": "Who can use the app. internal-staff: staff only. internal-all: all staff and students. external: people outside the organisation.",
+      "enum": ["internal-staff", "internal-all", "external"]
+    },
+    "dataClassification": {
+      "type": "string",
+      "description": "Highest classification of any data the app stores, shows or sends.",
+      "enum": ["public", "internal", "sensitive", "highly-sensitive"]
+    },
+    "personalInfo": {
+      "type": "boolean",
+      "description": "True if the app stores, shows or sends information about an identifiable person (names, emails, IDs, photos...)."
+    },
+    "dataSources": {
+      "type": "array",
+      "description": "Approved connectors the app uses, from the connector register.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["connector", "access"],
+        "properties": {
+          "connector": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
+          "access": { "type": "string", "enum": ["read", "write"] },
+          "approvalRef": {
+            "type": "string",
+            "description": "Access request reference, needed when the access isn't pre-approved."
+          }
+        }
+      }
+    },
+    "archetype": {
+      "type": "string",
+      "description": "Shape of the app; picks the template and hosting pattern.",
+      "enum": ["static", "web-app", "api", "job", "ai-agent"]
+    },
+    "criticality": {
+      "type": "string",
+      "description": "How far the impact spreads if the app is down or wrong.",
+      "enum": ["personal", "team", "department", "enterprise"]
+    },
+    "tier": {
+      "type": "string",
+      "description": "Risk tier. Must be at least the tier the rules derive (run chp tier).",
+      "enum": ["T0", "T1", "T2", "T3"]
+    },
+    "privacyAssessment": {
+      "type": "object",
+      "description": "Privacy threshold assessment (PTA) or privacy impact assessment (PIA). Needed from T2 when personalInfo is true.",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "ref": { "type": "string" },
+        "status": { "type": "string", "enum": ["not-started", "submitted", "approved", "not-required"] }
+      }
+    },
+    "retention": {
+      "type": "object",
+      "description": "Records retention under the disposal authority. Needed from T2.",
+      "additionalProperties": false,
+      "required": ["class"],
+      "properties": {
+        "class": { "type": "string", "minLength": 2 },
+        "notes": { "type": "string" }
+      }
+    },
+    "approvalRef": {
+      "type": "string",
+      "description": "Approval reference for T3 apps and external exposure."
+    },
+    "aiUse": {
+      "type": "object",
+      "description": "Declare if the app calls an AI model.",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "endpoint": { "type": "string", "description": "Host of the approved AI endpoint, e.g. myorg.openai.azure.com" },
+        "purpose": { "type": "string" },
+        "humanReview": { "type": "boolean", "description": "A person reviews AI output before it affects anyone." },
+        "disclosedToUsers": { "type": "boolean", "description": "The UI tells users when AI is used." }
+      }
+    }
+  }
+}

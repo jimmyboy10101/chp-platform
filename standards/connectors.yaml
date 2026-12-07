@@ -1,0 +1,60 @@
+# Approved data connections (C04).
+#
+# Apps reach enterprise data only through connectors listed here. Access in
+# `preApproved` is granted automatically when the app declares it; anything else
+# needs an access request (request_connector_access) approved by the data steward.
+#
+# In production the platform injects CHP_CONNECTOR_<ID>_URL into the app and the
+# connector gateway authenticates with the app's managed identity. Locally the
+# template's src/connectors.js returns mock data.
+
+connectors:
+  - id: staff-directory
+    name: Staff directory
+    description: Names, job titles, business units and work contact details of current staff (read-only mirror of the HR system).
+    access: [read]
+    preApproved: [read]
+    personalInfo: true
+    classification: internal
+    steward: people-and-culture-data@example.edu
+    envVar: CHP_CONNECTOR_STAFF_DIRECTORY_URL
+
+  - id: room-bookings
+    name: Room bookings
+    description: Bookable rooms, capacities and bookings. Write access creates and cancels bookings.
+    access: [read, write]
+    preApproved: [read]
+    personalInfo: false
+    classification: internal
+    steward: campus-services-data@example.edu
+    envVar: CHP_CONNECTOR_ROOM_BOOKINGS_URL
+
+  - id: course-catalogue
+    name: Course catalogue
+    description: Published units, courses and offerings.
+    access: [read]
+    preApproved: [read]
+    personalInfo: false
+    classification: public
+    steward: academic-data@example.edu
+    envVar: CHP_CONNECTOR_COURSE_CATALOGUE_URL
+
+  - id: finance-ledger
+    name: Finance general ledger
+    description: Cost-centre balances and transactions.
+    access: [read]
+    preApproved: []
+    personalInfo: false
+    classification: sensitive
+    steward: finance-data@example.edu
+    envVar: CHP_CONNECTOR_FINANCE_LEDGER_URL
+
+  - id: student-records
+    name: Student records
+    description: Enrolments, results and student contact details.
+    access: [read]
+    preApproved: []
+    personalInfo: true
+    classification: highly-sensitive
+    steward: student-data@example.edu
+    envVar: CHP_CONNECTOR_STUDENT_RECORDS_URL

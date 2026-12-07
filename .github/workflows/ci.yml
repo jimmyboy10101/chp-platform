@@ -1,0 +1,68 @@
+# CI for the platform itself: unit tests, then the template must still pass
+# every check, so a standards change can't silently break new apps.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+  template:
+    name: Template passes the standards
+    runs-on: ubuntu-latest
+    env:
+      TEMPLATE_REPO: ${{ github.repository_owner }}/chp-template-web-app
+    steps:
+      # A private template needs a CHP_TEMPLATE_TOKEN secret: a fine-grained token
+      # with read-only Contents access to the template repo. Without one, skip.
+      - name: Can this workflow read the template?
+        id: access
+        env:
+          GH_TOKEN: ${{ secrets.CHP_TEMPLATE_TOKEN || github.token }}
+        run: |
+          if gh api "repos/$TEMPLATE_REPO" --silent 2>/dev/null; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Template check skipped::$TEMPLATE_REPO isn't readable from here. Add a CHP_TEMPLATE_TOKEN secret (read-only Contents on the template) to run this check."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v5
+        if: steps.access.outputs.ok == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        if: steps.access.outputs.ok == 'true'
+        with:
+          repository: ${{ env.TEMPLATE_REPO }}
+          token: ${{ secrets.CHP_TEMPLATE_TOKEN || github.token }}
+          path: template
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        if: steps.access.outputs.ok == 'true'
+        with:
+          node-version: '24'
+          cache: npm
+      - if: steps.access.outputs.ok == 'true'
+        run: npm ci --omit=dev --no-audit --no-fund
+      - if: steps.access.outputs.ok == 'true'
+        run: node bin/chp.js check template --stage pr --format github
+      - if: steps.access.outputs.ok == 'true'
+        run: npm test
+        working-directory: template

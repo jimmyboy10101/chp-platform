@@ -1,0 +1,45 @@
+# Risk tiers. The rules in src/manifest.js (deriveTier) pick the tier from the
+# manifest; this file says what each tier means for hosting and approvals.
+
+tiers:
+  T0:
+    name: Sandbox
+    summary: Personal experiment with no organisational data.
+    landingZone: rg-chp-t0
+    environment: chp-t0
+    expiresAfterDays: 30
+    monthlyBudgetAud: 10
+    approvals: []
+    deploy: Automatic on merge. Deleted after 30 days unless promoted.
+
+  T1:
+    name: Team
+    summary: Used by a team, internal data, no personal information.
+    landingZone: rg-chp-t1
+    environment: chp-t1
+    monthlyBudgetAud: 20
+    approvals: []
+    deploy: Automatic on merge when every check passes.
+
+  T2:
+    name: Department
+    summary: Personal information, sensitive data, wider audience or department-critical.
+    landingZone: rg-chp-t2
+    environment: chp-t2
+    monthlyBudgetAud: 50
+    approvals:
+      - Business owner approves the first deploy
+      - Privacy office approves the threshold assessment when personal information is involved
+    deploy: Needs a reviewer on the chp-t2 environment for each production deploy.
+
+  T3:
+    name: Enterprise
+    summary: Highly sensitive data, external users or enterprise-critical.
+    landingZone: rg-chp-t3
+    environment: chp-t3
+    monthlyBudgetAud: 150
+    approvals:
+      - Architecture review
+      - Cyber security review
+      - Privacy impact assessment
+    deploy: Needs platform team approval on the chp-t3 environment; usually moves to a supported team.
