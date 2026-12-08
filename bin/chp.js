@@ -8,7 +8,9 @@ import { parseArgs } from 'node:util';
 import { writeAgentPack } from '../src/agentpack.js';
 import { runChecks } from '../src/checks.js';
 import { estimateCost, formatCost } from '../src/cost.js';
+import { appContract, platformInputs, validateContract } from '../src/infra.js';
 import { loadManifest, resourceTags, tierSummary } from '../src/manifest.js';
+import { AUDIENCES, buildPortfolio, formatPortfolioMarkdown, formatPortfolioText, forAudience, QUESTIONS } from '../src/portfolio.js';
 import { formatGithub, formatText, useColour } from '../src/report.js';
 import { scaffoldApp } from '../src/scaffold.js';
 import { controlsForTier, getControl, loadStandards, TIERS } from '../src/standards.js';
@@ -22,6 +24,10 @@ Usage
       Show the declared and derived tier and why.
   chp cost [dir] [--format text|json]
       Estimate the app's monthly cost (hosting, requests, logs, AI) against its budget.
+  chp portfolio [dir] [--format text|json|markdown] [--audience leaders|cloud] [--question <id>]
+      Check every app in a folder of app repos and answer the questions leaders and the cloud team ask.
+      Leaders: ${QUESTIONS.filter((q) => q.audience === 'leaders').map((q) => q.id).join(', ')}.
+      Cloud team: ${QUESTIONS.filter((q) => q.audience === 'cloud').map((q) => q.id).join(', ')}.
   chp controls [--tier T0..T3] [--ai] [--format text|json]
       List the controls that apply at a tier.
   chp explain <control-id>
@@ -30,6 +36,10 @@ Usage
       List the approved data connections.
   chp tags [dir]
       Print the resource tags for the deploy step as JSON.
+  chp infra platform
+      Print the platform's OpenTofu/Terraform variables (regions, tags, tiers) from the standards.
+  chp infra app [dir] --image <ref>
+      Print the app's hosting contract (infra/contract) as an OpenTofu/Terraform variables file.
   chp agent-pack [dir] [--mcp local|github]
       Write AGENTS.md, CLAUDE.md, Copilot and Cursor rules, skills and MCP config.
   chp new <app-name> --description <text> --owner <email> --backup-owner <email>
@@ -43,6 +53,9 @@ Usage
 const options = /** @type {const} */ ({
   stage: { type: 'string' },
   format: { type: 'string' },
+  question: { type: 'string' },
+  audience: { type: 'string' },
+  image: { type: 'string' },
   tier: { type: 'string' },
   ai: { type: 'boolean' },
   mcp: { type: 'string' },
@@ -143,6 +156,28 @@ switch (command) {
     break;
   }
 
+  case 'portfolio': {
+    const format = oneOf(v.format, ['text', 'json', 'markdown'], 'format') ?? 'text';
+    const question = /** @type {import('../src/portfolio.js').QuestionId | undefined} */ (
+      oneOf(v.question, QUESTIONS.map((q) => q.id), 'question')
+    );
+    const audience = /** @type {import('../src/portfolio.js').Audience | undefined} */ (oneOf(v.audience, Object.keys(AUDIENCES), 'audience'));
+    let p;
+    try {
+      p = buildPortfolio(path.resolve(arg ?? '.'));
+    } catch (err) {
+      process.stderr.write(`chp: ${/** @type {Error} */ (err).message}\n`);
+      process.exit(1);
+    }
+    if (audience) p = forAudience(p, audience);
+    if (format === 'json') {
+      if (question) json({ question: QUESTIONS.find((q) => q.id === question), ...p.answers[question] });
+      else json(audience ? { ...p, answers: Object.fromEntries(p.questions.map((q) => [q.id, p.answers[q.id]])) } : p);
+    } else if (format === 'markdown') print(formatPortfolioMarkdown(p, { question }));
+    else print(formatPortfolioText(p, { question, colour: useColour() }));
+    break;
+  }
+
   case 'controls': {
     const tier = oneOf(v.tier, [...TIERS], 'tier');
     const list = tier ? controlsForTier(tier, { aiUse: Boolean(v.ai) }) : loadStandards().controls;
@@ -186,6 +221,28 @@ switch (command) {
       process.exit(1);
     }
     json(resourceTags(loaded.manifest));
+    break;
+  }
+
+  case 'infra': {
+    if (arg === 'platform') {
+      json(platformInputs());
+      break;
+    }
+    if (arg !== 'app') usage('infra needs platform or app, e.g. chp infra app . --image ghcr.io/org/app@sha256:...');
+    if (!v.image) usage('infra app needs --image: the image reference the pipeline built');
+    const loaded = loadManifest(path.resolve(positionals[2] ?? '.'));
+    if (!loaded.found || loaded.errors.length) {
+      process.stderr.write(`chp: ${loaded.errors.join('\n')}\n`);
+      process.exit(1);
+    }
+    const contract = appContract(loaded.manifest, { image: /** @type {string} */ (v.image) });
+    const { valid, errors } = validateContract(contract);
+    if (!valid) {
+      process.stderr.write(`chp: the hosting contract isn't valid:\n  ${errors.join('\n  ')}\n`);
+      process.exit(1);
+    }
+    json({ app: contract });
     break;
   }
 

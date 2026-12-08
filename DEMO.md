@@ -1,6 +1,6 @@
 # Demo run sheet
 
-About 20 minutes. Parts 1-4 run on a laptop today; parts 5-6 need the GitHub and Azure setup in the README.
+About 28 minutes. Parts 1-4, 7 and 8 run on a laptop today; parts 5-6 need the GitHub and Azure setup in the README.
 
 ## Before you start
 
@@ -64,6 +64,29 @@ Ask the agent to draft the assessment from the skill's template, set the status 
 ## 6. Deploy (2 min, needs Azure)
 
 Merge. The pipeline builds the image, waits for the `chp-t2` approval, deploys to Container Apps in Australia East with sign-in enforced and tags from the manifest, and smoke-tests that a signed-out request is sent to sign-in.
+
+## 7. The leadership view (3 min)
+
+Before the demo, build the sample portfolio: `node examples/sample-portfolio.js ../demo-portfolio`. Then:
+
+```sh
+chp portfolio ../demo-portfolio
+```
+
+Twelve apps, seven questions, each answered in a sentence: what we run, where the personal information is, what would be blocked today, overdue reviews and key-person risk, cost by business unit, which apps have outgrown citizen hosting, and evidence for each control.
+
+**Point to make:** nobody filled in a register. The answers come from the manifests and checks every app already has, re-run against today's standards. In Claude Code, ask "which of our apps can't deploy today, and why?": the agent calls `get_portfolio` and answers from the same data.
+
+## 8. The cloud team's view (3 min)
+
+```sh
+chp portfolio ../demo-portfolio --audience cloud
+chp infra app ../demo-portfolio/staff-finder --image ghcr.io/example-org/staff-finder:1
+```
+
+The same twelve apps, the cloud team's questions: which landing zone each lands in and whether its tags are complete, what everything would use and cost at its replica limit, what a change of cloud would touch, and what needs doing this month. Then the hosting contract for one app: everything the infrastructure needs, written from the manifest, with no Azure-specific field in it.
+
+**Point to make:** the same contract plans against an Azure Container Apps module and a Google Cloud Run module (`tofu test` in `infra/modules`, no cloud account needed). Lock-in is kept to known seams: sign-in in one file per app, AI endpoints listed per app, and policy rules defined once in the standards.
 
 ## Reset
 

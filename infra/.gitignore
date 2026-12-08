@@ -1,0 +1,12 @@
+.terraform/
+.terraform.lock.hcl
+.terraform.tfstate.lock.info
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+# Real values and generated inputs stay out of git; the .example files show their shape.
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+backend.tf

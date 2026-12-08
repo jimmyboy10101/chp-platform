@@ -12,6 +12,7 @@ import { writeAgentPack } from './agentpack.js';
 import { runChecks } from './checks.js';
 import { estimateCost, formatCost } from './cost.js';
 import { deriveTier, loadManifest, tierSummary } from './manifest.js';
+import { buildPortfolio, forAudience, QUESTIONS } from './portfolio.js';
 import { formatText } from './report.js';
 import { scaffoldApp } from './scaffold.js';
 import { controlsForTier, getConnector, getControl, loadStandards, PLATFORM_ROOT, TIERS } from './standards.js';
@@ -22,6 +23,7 @@ const INSTRUCTIONS = `Citizen Hosting Pipeline (CHP) platform tools. They keep a
 - New app: ask the person the intake questions (get_intake_questions), call derive_tier with their answers, then estimate_cost with the tier and expected use. Explain the tier, what it means and the monthly cost, then call scaffold_app once they agree.
 - Before touching organisational data: call list_connectors and use only approved connectors. Raise access that isn't pre-approved with request_connector_access.
 - When a rule is unclear: call explain_control.
+- Questions about all the apps (what we run, data, compliance, owners, cost, evidence; for the cloud team: where they run, capacity, portability, what to do): call get_portfolio on the folder of app repos and answer from it.
 - Before finishing any change: call check_repo and fix every failing check. Never report work as done while a check fails.`;
 
 const audience = z.enum(['internal-staff', 'internal-all', 'external']);
@@ -315,6 +317,46 @@ export function createServer() {
     async ({ dir, stage }) => {
       const report = runChecks(resolveDir(dir), { stage: stage ?? 'local' });
       return text(formatText(report));
+    },
+  );
+
+  server.registerTool(
+    'get_portfolio',
+    {
+      title: 'Answer questions about every app',
+      description:
+        'Check every app in a folder of app repos and answer the questions leaders ask (what we run, where personal and sensitive data is, whether apps pass today, owners and reviews, cost against budget, which apps have outgrown citizen hosting, evidence for each control) and the cloud team asks (where apps run and whether they meet placement and tagging rules, peak capacity and cost, what a change of cloud would touch, what the cloud team needs to do). With no question, returns each answer in a sentence; audience narrows that to one group. Pass question for the detail behind one answer, or app for one app.',
+      inputSchema: {
+        dir: z.string().optional().describe('Folder holding the app repos, one per subfolder (default: current folder)'),
+        question: z
+          .enum(/** @type {[string, ...string[]]} */ (QUESTIONS.map((q) => q.id)))
+          .optional()
+          .describe(QUESTIONS.map((q) => `${q.id}: ${q.question}`).join(' ')),
+        app: z.string().optional().describe('One app by name, for everything the portfolio knows about it'),
+        audience: z.enum(['leaders', 'cloud']).optional().describe('Only the questions leaders ask, or only those the cloud team asks'),
+      },
+    },
+    async ({ dir, question, app, audience }) => {
+      try {
+        const whole = buildPortfolio(resolveDir(dir));
+        const p = audience ? forAudience(whole, audience) : whole;
+        if (app) {
+          const one = p.apps.find((a) => a.app === app);
+          return one ? text(one) : error(`No app called ${app}. Apps: ${p.apps.map((a) => a.app).join(', ') || 'none'}`);
+        }
+        const q = QUESTIONS.find((x) => x.id === question);
+        if (q) return text({ question: q.question, askedBy: q.who, ...p.answers[q.id] });
+        return text({
+          generatedOn: p.generatedOn,
+          standardsVersion: p.standardsVersion,
+          apps: p.apps.length,
+          answers: p.questions.map((x) => ({ id: x.id, question: x.question, askedBy: x.who, answer: p.answers[x.id].answer })),
+          notYetMeasured: p.notYetMeasured,
+          next: 'Call get_portfolio with question for the detail behind an answer, or app for one app.',
+        });
+      } catch (err) {
+        return error(/** @type {Error} */ (err).message);
+      }
     },
   );
 

@@ -1,6 +1,6 @@
 // @ts-check
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -52,7 +52,7 @@ describe('chp MCP server', () => {
   it('lists the platform tools and gives agents instructions', async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
-      'check_repo', 'derive_tier', 'estimate_cost', 'explain_control', 'get_applicable_controls', 'get_intake_questions',
+      'check_repo', 'derive_tier', 'estimate_cost', 'explain_control', 'get_applicable_controls', 'get_intake_questions', 'get_portfolio',
       'list_connectors', 'refresh_agent_pack', 'request_connector_access', 'scaffold_app',
     ]);
     assert.match(client.getInstructions() ?? '', /check_repo/);
@@ -94,6 +94,31 @@ describe('chp MCP server', () => {
     assert.match(pending.json.ref, /^CAR-\d{8}-[0-9A-F]{4}$/);
     assert.match(readFileSync(path.join(stateDir, 'access-requests.jsonl'), 'utf8'), new RegExp(pending.json.ref));
     assert.equal((await call('request_connector_access', { app: 'x', connector: 'nope', access: 'read', justification: 'j', requestedBy: 'a@example.edu' })).isError, true);
+  });
+
+  it('answers portfolio questions, whole, one question or one app', async () => {
+    const root = tempDir();
+    cpSync(makeApp({ manifest: { app: 'one-app' } }), path.join(root, 'one-app'), { recursive: true });
+    cpSync(makeApp({ manifest: { app: 'two-app', businessUnit: 'Finance' } }), path.join(root, 'two-app'), { recursive: true });
+    const all = await call('get_portfolio', { dir: root });
+    assert.equal(all.json.apps, 2);
+    assert.deepEqual(
+      all.json.answers.map((/** @type {{ id: string }} */ a) => a.id),
+      ['inventory', 'data', 'compliance', 'ownership', 'cost', 'graduation', 'evidence', 'estate', 'capacity', 'portability', 'actions'],
+    );
+    const cloud = await call('get_portfolio', { dir: root, audience: 'cloud' });
+    assert.deepEqual(
+      cloud.json.answers.map((/** @type {{ id: string }} */ a) => a.id),
+      ['estate', 'capacity', 'portability', 'actions'],
+    );
+    assert.match(all.json.answers[0].answer, /^2 apps across 2 business units/);
+    const cost = await call('get_portfolio', { dir: root, question: 'cost' });
+    assert.equal(cost.json.byBusinessUnit.length, 2);
+    assert.match(cost.json.askedBy, /financial/);
+    const one = await call('get_portfolio', { dir: root, app: 'two-app' });
+    assert.equal(one.json.businessUnit, 'Finance');
+    assert.equal((await call('get_portfolio', { dir: root, app: 'nope' })).isError, true);
+    assert.match(client.getInstructions() ?? '', /get_portfolio/);
   });
 
   it('checks a repo', async () => {

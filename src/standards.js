@@ -21,10 +21,11 @@ export const TIERS = /** @type {const} */ (['T0', 'T1', 'T2', 'T3']);
  * @typedef {{ id: string, name: string, description: string, access: string[], preApproved: string[],
  *   personalInfo: boolean, classification: string, steward: string, envVar: string }} Connector
  * @typedef {{ name: string, summary: string, landingZone: string, environment: string,
- *   monthlyBudgetAud: number, approvals: string[], deploy: string, expiresAfterDays?: number }} Tier
+ *   monthlyBudgetAud: number, approvals: string[], deploy: string, expiresAfterDays?: number,
+ *   recertifyEveryDays?: number }} Tier
  * @typedef {{ cpu: number, memoryGi: number, minReplicas: number, maxReplicas: number }} Replica
  * @typedef {{ provider: string, service: string, containerAppsEnvironment: string, registry: string,
- *   replica: Replica }} Hosting
+ *   port: number, connectorGateway?: string, signInHeader?: string, replica: Replica }} Hosting
  * @typedef {{ organisation: string, staffEmailDomain: string, identityProvider: string, platformRepo: string,
  *   hosting: Hosting, allowedRegions: string[], requiredTags: string[],
  *   approvedAiEndpoints: string[], allowedOutboundHosts: string[], nonNetworkHosts: string[],

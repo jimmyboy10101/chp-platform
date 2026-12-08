@@ -1,0 +1,13 @@
+# After the first apply, copy this to backend.tf, put in the storage account
+# name you chose, and run `tofu init -migrate-state` (or `terraform init
+# -migrate-state`). Sign-in uses your Entra account; there are no storage keys.
+
+terraform {
+  backend "azurerm" {
+    resource_group_name  = "rg-chp-platform"
+    storage_account_name = "REPLACE-with-state_storage_account"
+    container_name       = "tfstate-platform"
+    key                  = "platform.tfstate"
+    use_azuread_auth     = true
+  }
+}

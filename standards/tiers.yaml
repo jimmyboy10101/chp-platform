@@ -1,5 +1,7 @@
 # Risk tiers. The rules in src/manifest.js (deriveTier) pick the tier from the
 # manifest; this file says what each tier means for hosting and approvals.
+# expiresAfterDays and recertifyEveryDays count from lifecycle.createdOn and
+# lifecycle.recertifiedOn in the manifest (control C15).
 
 tiers:
   T0:
@@ -18,6 +20,7 @@ tiers:
     landingZone: rg-chp-t1
     environment: chp-t1
     monthlyBudgetAud: 20
+    recertifyEveryDays: 365
     approvals: []
     deploy: Automatic on merge when every check passes.
 
@@ -27,6 +30,7 @@ tiers:
     landingZone: rg-chp-t2
     environment: chp-t2
     monthlyBudgetAud: 50
+    recertifyEveryDays: 365
     approvals:
       - Business owner approves the first deploy
       - Privacy office approves the threshold assessment when personal information is involved
@@ -38,6 +42,7 @@ tiers:
     landingZone: rg-chp-t3
     environment: chp-t3
     monthlyBudgetAud: 150
+    recertifyEveryDays: 180
     approvals:
       - Architecture review
       - Cyber security review

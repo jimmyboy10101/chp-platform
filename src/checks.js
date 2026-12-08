@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { budgetWords, costSummary, estimateCost } from './cost.js';
+import { lifecycleStatus, longDate } from './lifecycle.js';
 import { loadManifest, MANIFEST_FILE, tierSummary } from './manifest.js';
 import { controlsForTier, getConnector, hostMatches, loadStandards, tierRank } from './standards.js';
 
@@ -38,6 +39,8 @@ const INFRA_EXT = new Set(['.bicep', '.bicepparam', '.tf', '.tfvars']);
 const DATA_EXT = new Set(['.csv', '.tsv', '.json', '.jsonl', '.ndjson']);
 const BINARY_DATA_EXT = new Set(['.xlsx', '.xls', '.xlsm', '.accdb', '.mdb', '.sqlite', '.sqlite3', '.db', '.parquet']);
 const SERVER_ARCHETYPES = new Set(['web-app', 'api', 'ai-agent']);
+/** Where an app's sign-in module may live. */
+const AUTH_FILES = ['src/auth.js', 'src/auth.mjs', 'src/auth.ts'];
 
 // ---------------------------------------------------------------- files
 
@@ -132,6 +135,17 @@ const isTest = (/** @type {string} */ rel) =>
 const isCode = (/** @type {string} */ rel) => CODE_EXT.has(ext(rel));
 const isMarkup = (/** @type {string} */ rel) => MARKUP_EXT.has(ext(rel));
 const isAppCode = (/** @type {string} */ rel) => (isCode(rel) || isMarkup(rel)) && !isTest(rel);
+
+/**
+ * Code files, other than the sign-in module, that read the hosting service's
+ * sign-in header themselves. Each one is a place to change if the app moves host.
+ * @param {Repo} repo
+ */
+export function signInHeaderReaders(repo) {
+  const header = loadStandards().platform.hosting.signInHeader?.toLowerCase();
+  if (!header) return [];
+  return repo.where((f) => isCode(f) && !isTest(f) && !AUTH_FILES.includes(f)).filter((f) => (repo.read(f) ?? '').toLowerCase().includes(header));
+}
 const isCommentLine = (/** @type {string} */ line) => /^\s*(\/\/|\/\*|\*|#|<!--)/.test(line);
 /** Drops a trailing // comment (but not the // in https://). @param {string} line */
 const code = (line) => line.replace(/(^|\s)\/\/.*$/, '');
@@ -265,7 +279,7 @@ export const CHECKS = [
     title: 'Ownership',
     controls: ['C15'],
     needsManifest: true,
-    run({ m, standards, repo }) {
+    run({ m, standards, repo, effective }) {
       const domain = standards.platform.staffEmailDomain.toLowerCase();
       /** @type {Finding[]} */
       const findings = [];
@@ -278,10 +292,26 @@ export const CHECKS = [
       if (String(m.owner).toLowerCase() === String(m.backupOwner).toLowerCase()) {
         findings.push({ file: MANIFEST_FILE, line: manifestLine(repo, 'backupOwner'), message: 'backupOwner must be a different person from owner', level: 'fail' });
       }
+      const owners = findings.length === 0;
+      const life = lifecycleStatus(m, effective);
+      const line = manifestLine(repo, 'lifecycle');
+      /** @type {string[]} */
+      const late = [];
+      if (life.expired && life.expiresOn) {
+        late.push(`sandbox expired ${longDate(life.expiresOn)}`);
+        findings.push({ file: MANIFEST_FILE, line, message: `This sandbox expired on ${longDate(life.expiresOn)}. The platform deletes it unless it's promoted to a team app.`, level: 'warn' });
+      }
+      if (life.recertification === 'overdue' && life.recertifyBy) {
+        late.push(`recertification overdue since ${longDate(life.recertifyBy)}`);
+        findings.push({ file: MANIFEST_FILE, line, message: `Recertification was due on ${longDate(life.recertifyBy)}`, level: 'warn' });
+      }
+      const when = life.expiresOn ? `; sandbox expires ${longDate(life.expiresOn)}` : life.recertifyBy ? `; recertify by ${longDate(life.recertifyBy)}` : '';
       return {
-        summary: findings.length ? 'Owner and backup owner need fixing' : `Owner ${m.owner}, backup ${m.backupOwner}`,
+        summary: !owners ? 'Owner and backup owner need fixing' : late.length ? `Owner ${m.owner}: ${late.join('; ')}` : `Owner ${m.owner}, backup ${m.backupOwner}${when}`,
         findings,
-        fix: `Name two different current staff (@${domain}). The platform checks them against HR nightly and asks the owner to recertify yearly.`,
+        fix: owners
+          ? 'The owner confirms the app is still needed and both owners are current, then sets lifecycle.recertifiedOn to today in app.manifest.yaml. To keep a sandbox, raise its tier (run chp tier) or start again with chp new.'
+          : `Name two different current staff (@${domain}). The platform checks them against HR nightly and asks the owner to recertify each year.`,
       };
     },
   },
@@ -290,12 +320,12 @@ export const CHECKS = [
     id: 'sign-in',
     title: 'Sign-in and access',
     controls: ['C01', 'C02'],
-    run({ repo, m }) {
+    run({ repo, m, standards }) {
       /** @type {Finding[]} */
       const findings = [];
       const archetype = m?.archetype ?? 'web-app';
       if (SERVER_ARCHETYPES.has(archetype)) {
-        const authFile = ['src/auth.js', 'src/auth.mjs', 'src/auth.ts'].find((f) => repo.has(f));
+        const authFile = AUTH_FILES.find((f) => repo.has(f));
         if (!authFile) {
           findings.push({ file: 'src/auth.js', message: 'Sign-in module src/auth.js is missing', level: 'fail' });
         } else if (!/export\s+(?:async\s+)?function\s+requirePrincipal\b|export\s*\{[^}]*\brequirePrincipal\b/.test(repo.read(authFile) ?? '')) {
@@ -329,11 +359,22 @@ export const CHECKS = [
           }
         }
       }
-      const fails = findings.length;
+      const header = standards.platform.hosting.signInHeader;
+      for (const f of signInHeaderReaders(repo)) {
+        findings.push({
+          file: f,
+          message: `Reads the ${header} sign-in header itself: get the user from requirePrincipal in src/auth.js, so sign-in stays in one file and the app can move to another host`,
+          level: 'warn',
+        });
+      }
+      const fails = findings.filter((f) => f.level === 'fail').length;
+      const spread = findings.length - fails;
       return {
         summary: fails
           ? `${plural(fails, 'sign-in or access problem')}`
-          : SERVER_ARCHETYPES.has(archetype)
+          : spread
+            ? `Sign-in header read outside src/auth.js in ${plural(spread, 'file')}`
+            : SERVER_ARCHETYPES.has(archetype)
             ? 'Every request goes through requirePrincipal; no passwords or user lists'
             : 'Sign-in enforced by the platform; no passwords or user lists',
         findings,

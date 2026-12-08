@@ -44,7 +44,7 @@ AI tokens can dwarf hosting: 200 staff using an assistant 10 times a working day
 
 - [x] An optional `cost` block in the manifest: expected users, requests a day, AI tokens a request, and a budget override with its approval reference.
 - [x] `chp cost`: estimate the monthly bill from the manifest, the template's sizes and a dated price file in `standards/`; show it in the pull request summary beside the tier budget and warn when it is over.
-- [ ] The deploy job creates a monthly Azure budget filtered on the app's tag, alerting the owner and backup owner at 80% of actual and 100% of forecast spend. Azure budgets alert only; they don't stop spending.
+- [ ] The deploy job creates a monthly Azure budget filtered on the app's tag, alerting the owner and backup owner at 80% of actual and 100% of forecast spend. Azure budgets alert only; they don't stop spending. The OpenTofu module `infra/modules/azure-container-app` creates this budget; it takes effect when the deploy job switches to it.
 - [ ] A `chp-cost-aware` skill so the agent explains likely costs and keeps cheap defaults: scale to zero, small replicas, modest logging, the smallest AI model that does the job.
 - [ ] A scheduled workflow that reads a FOCUS cost export and posts last month's cost against budget to each app repo.
 - [ ] Requests over the last 60 days shown at recertification, so idle apps are easy to spot.

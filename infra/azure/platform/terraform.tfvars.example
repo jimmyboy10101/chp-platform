@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars (it's gitignored) and fill in. Everything else comes
+# from the standards: `chp infra platform > standards.auto.tfvars.json`.
+
+subscription_id       = "00000000-0000-0000-0000-000000000000"
+state_storage_account = "stchpstateexample"
+
+# Onboard an app: its repo and tier. Its pipeline can then deploy from that
+# tier's GitHub environment, and its sign-in callback is registered.
+apps = {
+  "leave-tracker" = { repo = "example-org/leave-tracker", tier = "T1" }
+}

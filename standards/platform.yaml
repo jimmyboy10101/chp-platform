@@ -15,6 +15,15 @@ hosting:
   service: Azure Container Apps
   containerAppsEnvironment: cae-chp
   registry: ghcr.io
+  # Port every app's container listens on (the template's Dockerfile sets it).
+  port: 8080
+  # Base URL of the connector gateway. Each approved connector an app declares
+  # reaches it as CHP_CONNECTOR_<ID>_URL = <gateway>/<connector id>.
+  connectorGateway: https://connectors.example.edu
+  # Header the hosting service's sign-in puts the signed-in user in. Only the
+  # app's sign-in module (src/auth.js) should read it, so moving to a host that
+  # uses another header means changing one file (C01).
+  signInHeader: x-ms-client-principal
   # Replica size the deploy job gives every app (keep app-pipeline.yml in step;
   # a test checks it). Zero minimum replicas: an unused app costs nothing.
   replica:

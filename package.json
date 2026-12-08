@@ -12,6 +12,7 @@
     "bin",
     "src",
     "standards",
+    "infra/contract",
     "agent-pack"
   ],
   "engines": {

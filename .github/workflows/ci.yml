@@ -24,6 +24,46 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
 
+  # The infrastructure code must run on both tools, so neither becomes a lock-in.
+  # Tests plan against mocked providers: no cloud account, nothing created.
+  infra:
+    name: Infrastructure (${{ matrix.tool }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [tofu, terraform]
+    env:
+      TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.plugin-cache
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - if: matrix.tool == 'tofu'
+        uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: 1.13.x
+          tofu_wrapper: false
+      - if: matrix.tool == 'terraform'
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.x
+          terraform_wrapper: false
+      - name: Format, validate and test every folder
+        env:
+          TOOL: ${{ matrix.tool }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          "$TOOL" fmt -check -recursive infra
+          for dir in infra/modules/* infra/azure/*; do
+            echo "::group::$dir"
+            "$TOOL" -chdir="$dir" init -backend=false -input=false -no-color
+            "$TOOL" -chdir="$dir" validate -no-color
+            if compgen -G "$dir/tests/*.tftest.hcl" > /dev/null; then "$TOOL" -chdir="$dir" test -no-color; fi
+            echo "::endgroup::"
+          done
+
   template:
     name: Template passes the standards
     runs-on: ubuntu-latest

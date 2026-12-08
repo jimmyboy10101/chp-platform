@@ -377,7 +377,7 @@ controls:
         chpCheck: ownership
         tool: chp check
         blocking: true
-        rule: Manifest must name two current staff.
+        rule: Manifest must name two current staff; warns when recertification is overdue or a sandbox has expired.
       enforce:
         azure: HR feed flags leavers; yearly recertification or archive.
     evidence:

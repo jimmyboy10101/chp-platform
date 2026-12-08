@@ -4,8 +4,9 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { runChecks } from '../src/checks.js';
+import { isoDate, lifecycleStatus } from '../src/lifecycle.js';
 import { formatGithub, formatText } from '../src/report.js';
-import { PLATFORM_ROOT } from '../src/standards.js';
+import { loadStandards, PLATFORM_ROOT } from '../src/standards.js';
 import { BASE_FILES, cleanUp, makeApp } from './fixture.js';
 
 after(cleanUp);
@@ -142,6 +143,21 @@ describe('chp check', () => {
       const report = runChecks(makeApp({ files: serverWith("if (url.pathname === '/admin') res.end('secret');") }));
       assert.match(result(report, 'sign-in').findings[0].message, /Admin route/);
     });
+
+    it('warns when code outside src/auth.js reads the sign-in header, so the app stays portable', () => {
+      const { signInHeader } = loadStandards().platform.hosting;
+      const r = result(runChecks(makeApp({ files: serverWith(`const who = req.headers['${signInHeader}'];`) })), 'sign-in');
+      assert.equal(r.status, 'warn');
+      assert.equal(r.findings[0].file, 'src/server.js');
+      assert.match(r.findings[0].message, /requirePrincipal in src\/auth\.js/);
+      assert.match(r.summary, /outside src\/auth\.js in 1 file/);
+    });
+
+    it('passes when only src/auth.js reads the sign-in header', () => {
+      const { signInHeader } = loadStandards().platform.hosting;
+      const auth = `export function requirePrincipal(req, res) { return req.headers['${signInHeader}'] ?? null; }\nexport function hasRole() { return false; }\n`;
+      assert.equal(result(runChecks(makeApp({ files: { 'src/auth.js': auth } })), 'sign-in').status, 'pass');
+    });
   });
 
   describe('accessibility (C13)', () => {
@@ -221,6 +237,46 @@ describe('chp check', () => {
       assert.equal(report.tier?.effective, 'T0');
       for (const id of ['accessibility', 'logging', 'data-access', 'pipeline']) assert.equal(result(report, id).status, 'skip', id);
       assert.equal(result(report, 'secrets').status, 'pass');
+    });
+  });
+
+  describe('recertification and sandbox expiry (C15)', () => {
+    const ago = (/** @type {number} */ days) => isoDate(new Date(Date.now() - days * 86_400_000));
+
+    it('warns when recertification is overdue and passes once it is done', () => {
+      const late = runChecks(makeApp({ manifest: { lifecycle: { createdOn: ago(500), recertifiedOn: ago(400) } } }), { stage: 'pr' });
+      const r = result(late, 'ownership');
+      assert.equal(r.status, 'warn');
+      assert.match(r.findings[0].message, /^Recertification was due on /);
+      assert.equal(r.findings[0].file, 'app.manifest.yaml');
+      assert.equal(late.ok, true, 'a late review warns; it must not block security fixes');
+
+      const done = runChecks(makeApp({ manifest: { lifecycle: { createdOn: ago(500), recertifiedOn: ago(10) } } }), { stage: 'pr' });
+      assert.equal(result(done, 'ownership').status, 'pass');
+      assert.match(result(done, 'ownership').summary, /recertify by /);
+    });
+
+    it('counts from createdOn until the first recertification, and recertifies T3 apps twice a year', () => {
+      assert.equal(lifecycleStatus({ lifecycle: { createdOn: ago(300) } }, 'T1').recertification, 'current');
+      assert.equal(lifecycleStatus({ lifecycle: { createdOn: ago(350) } }, 'T1').recertification, 'due-soon');
+      assert.equal(lifecycleStatus({ lifecycle: { createdOn: ago(200) } }, 'T3').recertification, 'overdue');
+      assert.equal(lifecycleStatus({}, 'T2').recertification, 'not-recorded');
+      assert.equal(lifecycleStatus({ lifecycle: { createdOn: ago(10) } }, 'T0').recertification, 'not-required');
+    });
+
+    it('warns when a sandbox has expired', () => {
+      const sandbox = { criticality: 'personal', tier: 'T0' };
+      const expired = runChecks(makeApp({ manifest: { ...sandbox, lifecycle: { createdOn: ago(45) } } }));
+      assert.equal(result(expired, 'ownership').status, 'warn');
+      assert.match(result(expired, 'ownership').findings[0].message, /sandbox expired/);
+      const fresh = runChecks(makeApp({ manifest: { ...sandbox, lifecycle: { createdOn: ago(5) } } }));
+      assert.equal(result(fresh, 'ownership').status, 'pass');
+      assert.match(result(fresh, 'ownership').summary, /sandbox expires /);
+    });
+
+    it('rejects a lifecycle date that is not YYYY-MM-DD', () => {
+      const report = runChecks(makeApp({ manifest: { lifecycle: { createdOn: '7/12/2026' } } }));
+      assert.equal(result(report, 'manifest').status, 'fail');
     });
   });
 

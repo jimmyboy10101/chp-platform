@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/jimmyboy10101/chp-platform/infra/contract/app.schema.json",
+  "title": "CHP app hosting contract",
+  "description": "What every hosting module (one per cloud, under infra/modules) accepts as var.app. `chp infra app` writes it from the app's manifest and the standards, so nothing in it is typed by hand. A cloud module turns it into that cloud's resources and must not need anything else from the app.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "tier", "image", "port", "cpu", "memory_gi", "min_replicas", "max_replicas", "env", "tags", "sign_in", "budget"],
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}[a-z0-9]$", "description": "App name from the manifest; also the service name." },
+    "tier": { "type": "string", "enum": ["T0", "T1", "T2", "T3"] },
+    "image": { "type": "string", "minLength": 3, "description": "OCI image reference the pipeline built, e.g. ghcr.io/org/app@sha256:..." },
+    "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Port the container listens on (the template uses 8080)." },
+    "cpu": { "type": "number", "exclusiveMinimum": 0, "description": "vCPU per replica." },
+    "memory_gi": { "type": "number", "exclusiveMinimum": 0, "description": "Memory per replica in GiB." },
+    "min_replicas": { "type": "integer", "minimum": 0, "description": "Zero lets the app scale to nothing when idle." },
+    "max_replicas": { "type": "integer", "minimum": 1 },
+    "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Plain environment variables. Secrets never go here." },
+    "tags": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Cost and ownership tags (C18). A module may reshape them to its cloud's label rules." },
+    "sign_in": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "public_paths"],
+      "properties": {
+        "required": { "type": "boolean", "description": "The platform signs users in before any request reaches the app (C01, C12)." },
+        "public_paths": { "type": "array", "items": { "type": "string" }, "description": "Paths served without sign-in. Empty for CHP apps." }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["monthly_aud", "contacts"],
+      "properties": {
+        "monthly_aud": { "type": "number", "exclusiveMinimum": 0 },
+        "contacts": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Who is told when spend nears the budget: the owner and backup owner." }
+      }
+    }
+  }
+}

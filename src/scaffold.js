@@ -7,6 +7,7 @@ import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'no
 import path from 'node:path';
 import YAML from 'yaml';
 import { platformLaunch, writeAgentPack } from './agentpack.js';
+import { isoDate } from './lifecycle.js';
 import { deriveTier, MANIFEST_FILE, validateManifest } from './manifest.js';
 import { controlsForTier, loadStandards, maxTier, PLATFORM_ROOT, tierRank } from './standards.js';
 
@@ -25,6 +26,7 @@ export function scaffoldApp({ manifest, parentDir, templateDir = defaultTemplate
   const derived = deriveTier(manifest);
   const m = { ...manifest, tier: maxTier(manifest.tier ?? 'T0', derived.tier) };
   if (m.personalInfo && tierRank(m.tier) >= 2 && !m.privacyAssessment) m.privacyAssessment = { status: 'not-started' };
+  if (!m.lifecycle?.createdOn) m.lifecycle = { ...m.lifecycle, createdOn: isoDate() };
   const { valid, errors } = validateManifest(m);
   if (!valid) throw new Error(`The manifest isn't valid yet:\n- ${errors.join('\n- ')}`);
 
