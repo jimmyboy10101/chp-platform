@@ -1,7 +1,15 @@
 # Offline tests: mocked providers, no Azure account. `tofu test` or `terraform test`.
 # The app is what `chp infra app` writes for the template app.
 
-mock_provider "azurerm" {}
+# OpenTofu fills computed values with random strings during plan, and providers
+# check ID formats, so IDs that feed other resources are given a real shape.
+mock_provider "azurerm" {
+  mock_resource "azurerm_container_app" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-chp-t1/providers/Microsoft.App/containerApps/starter-web-app"
+    }
+  }
+}
 mock_provider "azapi" {}
 
 variables {

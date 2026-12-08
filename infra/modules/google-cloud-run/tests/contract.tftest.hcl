@@ -1,7 +1,21 @@
 # Offline tests: mocked provider, no Google Cloud account. `tofu test` or `terraform test`.
 # The same app contract as the Azure module's tests: that's the point.
 
-mock_provider "google" {}
+# OpenTofu fills computed values with random strings during plan, so values
+# that feed other resources are given a real shape.
+mock_provider "google" {
+  mock_resource "google_service_account" {
+    defaults = {
+      email = "chp-starter-web-app@chp-example.iam.gserviceaccount.com"
+    }
+  }
+  mock_resource "google_monitoring_notification_channel" {
+    defaults = {
+      id   = "projects/chp-example/notificationChannels/1234567890"
+      name = "projects/chp-example/notificationChannels/1234567890"
+    }
+  }
+}
 
 variables {
   app = {

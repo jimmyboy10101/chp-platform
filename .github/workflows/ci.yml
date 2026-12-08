@@ -53,16 +53,21 @@ jobs:
         env:
           TOOL: ${{ matrix.tool }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir -p "$TF_PLUGIN_CACHE_DIR"
-          "$TOOL" fmt -check -recursive infra
+          failed=()
+          "$TOOL" fmt -check -recursive infra || failed+=("fmt")
+          # Every folder runs, so one failure doesn't hide another.
           for dir in infra/modules/* infra/azure/*; do
             echo "::group::$dir"
-            "$TOOL" -chdir="$dir" init -backend=false -input=false -no-color
-            "$TOOL" -chdir="$dir" validate -no-color
-            if compgen -G "$dir/tests/*.tftest.hcl" > /dev/null; then "$TOOL" -chdir="$dir" test -no-color; fi
+            ok=true
+            "$TOOL" -chdir="$dir" init -backend=false -input=false -no-color || ok=false
+            $ok && { "$TOOL" -chdir="$dir" validate -no-color || ok=false; }
+            if $ok && compgen -G "$dir/tests/*.tftest.hcl" > /dev/null; then "$TOOL" -chdir="$dir" test -no-color || ok=false; fi
             echo "::endgroup::"
+            $ok || { echo "::error title=$TOOL::$dir failed"; failed+=("$dir"); }
           done
+          if [ ${#failed[@]} -gt 0 ]; then echo "Failed: ${failed[*]}"; exit 1; fi
 
   template:
     name: Template passes the standards
